@@ -1,0 +1,60 @@
+import torch_directml
+from nasa_bearing_model import get_window, apply_fft
+import torch
+import joblib
+import numpy as np
+
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+
+Fs = 20000
+N = 2048
+device = torch.device('cpu')  # Use CPU for inference
+
+# Path to the folder
+BASE_DIR = Path(__file__).resolve().parent
+SRC_DIR = BASE_DIR.parent
+pathdir = SRC_DIR.parent / "datasets" / "Nasa_Bearing" / "1st_test" / "1st_test"
+
+print("Loading the model and scaler...")
+model = torch.jit.load("model_autoencoder.pt", map_location='cpu')  # Load the model on CPU first
+model.eval()
+
+scaler = joblib.load("scaler.gz")
+
+# Testing phase
+all_files = sorted([file for file in pathdir.iterdir() if file.is_file()])
+anomaly_scores = []
+
+with torch.no_grad():
+    for i, file in enumerate(all_files):
+        window = get_window(file)
+        _, spectra = apply_fft(window)
+
+        # Scaling using my scaler
+        spectra_scaled = scaler.transform(spectra)
+
+        # Calculating inference
+        input_tensor = torch.tensor(spectra_scaled, dtype=torch.float32).to(device)
+        output_tensor = model(input_tensor)
+
+        # Calculate the anomaly score (MSE)
+        loss = torch.nn.functional.mse_loss(output_tensor, input_tensor, reduction='mean')
+        anomaly_scores.append(loss.item())
+
+        if i % 100 == 0:
+            print(f"Progress: {i}/{len(all_files)} files...")
+
+# Visualization of anomaly scores
+plt.figure(figsize=(12, 6))
+plt.plot(anomaly_scores, label="Anomaly Score (MSE Loss)", color='blue')
+plt.axhline(y=np.mean(anomaly_scores[:150])*5, color='r', linestyle='--', label='Preffered treshold')
+
+plt.title("Anomaly Detection - Full Bearing lifecycle")
+plt.xlabel("Time (next files)")
+plt.ylabel("Reconstruction Error")
+plt.yscale('log') # Logarithmic scale better shows the failure moment
+plt.legend()
+plt.grid(True, which="both", ls="-", alpha=0.5)
+plt.show()
