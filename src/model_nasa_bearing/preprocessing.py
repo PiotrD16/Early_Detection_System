@@ -9,7 +9,7 @@ def process_single_file(filepath: str) -> np.array:
     try:
         df = pd.read_csv(filepath, sep="\t", header=None)
 
-        signal = df[4].values[:20480]
+        signal = df[0].values[:20480]
         windows = signal.reshape(-1, N)
 
         spectra = []
