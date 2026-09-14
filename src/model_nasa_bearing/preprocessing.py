@@ -28,7 +28,7 @@ def process_single_file(filepath: str) -> np.array:
         print(f"An error occurred: {e}")
         return None
     
-def load_data(file_list) -> np.array:
+def load_dataset_from_files(file_list) -> np.array:
     data = []
     for file in file_list:
         single_file_spectrum = process_single_file(file)

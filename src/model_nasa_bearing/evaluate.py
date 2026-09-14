@@ -11,7 +11,8 @@ def main():
     all_files = sorted([f for f in PATHDIR.iterdir() if f.is_file()])
     
     print("\nŁadowanie modelu i skalera do ewaluacji...")
-    model = torch.jit.load(MODEL_PATH, map_location=DEVICE)
+    with MODEL_PATH.open("rb") as model_file:
+        model = torch.jit.load(model_file, map_location="cpu")
     model.eval()
     scaler = joblib.load(SCALER_PATH)
 
@@ -22,7 +23,7 @@ def main():
             windows = process_single_file(f)
             if windows is not None:
                 scaled = scaler.transform(windows)
-                tensor_in = torch.tensor(scaled, dtype=torch.float32).to(DEVICE)
+                tensor_in = torch.tensor(scaled, dtype=torch.float32)
                 outputs = model(tensor_in)
                 file_loss = torch.mean(torch.nn.functional.mse_loss(outputs, tensor_in, reduction='none')).item()
                 test_scores.append(file_loss)

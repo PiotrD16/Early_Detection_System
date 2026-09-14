@@ -3,7 +3,7 @@ import torch_directml
 
 Fs = 20_000
 N = 2048
-batch_size = 32
+BATCH_SIZE = 32
 EPOCHS = 50
 LEARNING_RATE = 0.001
 DEVICE = torch_directml.device()
