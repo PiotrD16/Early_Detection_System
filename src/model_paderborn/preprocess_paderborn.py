@@ -58,6 +58,10 @@ def process_paderborn_mat(file_path):
                         window_centered = window - np.mean(window)
                         y = fft(window_centered)
                         amps = (2.0 / N) * np.abs(y[:N//2])
+
+                        if np.sum(amps) > 0:
+                            amps = amps/ np.sum(amps)
+
                         spectra.append(amps)
                         
                     return np.array(spectra)

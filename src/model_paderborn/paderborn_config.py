@@ -1,17 +1,20 @@
+import os
 from pathlib import Path
-import torch_directml
-
-FS = 64000
-N = 2048
-BATCH_SIZE = 64
-EPOCHS = 30
-LEARNING_RATE = 0.001
-DEVICE = torch_directml.device()
 
 BASE_DIR = Path(__file__).resolve().parent
-PADERBORN_ROOT = BASE_DIR.parent.parent / "datasets" / "Paderborn"
+DATA_ROOT = BASE_DIR.parent.parent / "datasets" / "Paderborn"
 
-HEALTHY_DIR = PADERBORN_ROOT / "K001" 
+WINDOW_SIZE = 1024
+STEP_SIZE = 256
+NUM_CLASSES = 3
+BATCH_SIZE = 64
+EPOCHS = 20
+VAL_SPLIT = 0.15
 
-SCALER_PATH = BASE_DIR / "scaler_paderborn.gz"
-MODEL_PATH = BASE_DIR / "best_model_paderborn.pt"
+D_MODEL = 64
+NUM_HEADS = 4
+FF_DIM = 128
+TRANS_LAYERS = 2
+
+CLASS_NAMES = ['Healthy', 'Inner Race Fault', 'Outer Race Fault']
+MODEL_PATH = BASE_DIR / "best_model_resnet_trans.keras"
