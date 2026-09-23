@@ -1,43 +1,34 @@
 import torch
 import torch.optim as optim
 import joblib
-import sys
-from pathlib import Path
-from sklearn.preprocessing import MinMaxScaler
+import numpy as np
+from sklearn.preprocessing import StandardScaler
 from torch.utils.data import DataLoader, TensorDataset
-
-# Podpinamy model z folderu NASA
-src_dir = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(src_dir))
-from model_nasa_bearing.model import Conv1DAutoencoder
 
 from paderborn_config import PADERBORN_ROOT, BATCH_SIZE, EPOCHS, LEARNING_RATE, DEVICE, SCALER_PATH, MODEL_PATH
 from preprocessing_paderborn import load_paderborn_folder
-
-import numpy as np
+from model_paderborn import PaderbornAutoencoder
 
 def main():
-    print("Ładowanie zdrowych danych z Paderborn (K001 i K002)...")
+    print("Ładowanie precyzyjnie wyselekcjonowanych danych z Paderborn (K001 - konkretny profil RPM/Load)...")
     
-    # Ładujemy zdrowe foldery (np. K001 i K002 mają różne prędkości obrotowe)
-    healthy_data_1 = load_paderborn_folder(PADERBORN_ROOT / "K001", max_files=20)
-    healthy_data_2 = load_paderborn_folder(PADERBORN_ROOT / "K002", max_files=20)
+    # Izolujemy eksperyment do jednego folderu roboczego, np. K001
+    # Zamiast mieszać wszystkie K001-K006, bierzemy spójny profil, żeby uniknąć Domain Shift
+    healthy_data = load_paderborn_folder(PADERBORN_ROOT / "K001", max_files=40)
     
-    all_healthy_data = np.vstack([healthy_data_1, healthy_data_2])
-    
-    if len(all_healthy_data) == 0:
-        print("BŁĘDNE DANE: Nie znaleziono plików w folderach K001/K002!")
+    if len(healthy_data) == 0:
+        print("BŁĘDNE DANE: Nie znaleziono plików w folderze K001!")
         return
 
-    print(f"Wszystkie pobrane okna (Zdrowe): {all_healthy_data.shape}")
+    print(f"Pobrano okna (Zdrowe): {healthy_data.shape}")
 
     # Podział na train/val
-    split_idx = int(len(all_healthy_data) * 0.8)
-    train_raw = all_healthy_data[:split_idx]
-    val_raw = all_healthy_data[split_idx:]
+    split_idx = int(len(healthy_data) * 0.8)
+    train_raw = healthy_data[:split_idx]
+    val_raw = healthy_data[split_idx:]
 
-    # Skalowanie
-    scaler = MinMaxScaler()
+    # KLUCZOWA ZMIANA: Używamy StandardScaler zamiast MinMaxScaler
+    scaler = StandardScaler()
     train_scaled = scaler.fit_transform(train_raw)
     val_scaled = scaler.transform(val_raw)
 
@@ -47,12 +38,12 @@ def main():
     train_loader = DataLoader(TensorDataset(torch.tensor(train_scaled, dtype=torch.float32)), batch_size=BATCH_SIZE, shuffle=True)
     val_loader = DataLoader(TensorDataset(torch.tensor(val_scaled, dtype=torch.float32)), batch_size=BATCH_SIZE, shuffle=False)
 
-    # Model
-    model = Conv1DAutoencoder().to(DEVICE)
+    # Model Paderborn (bez Sigmoida)
+    model = PaderbornAutoencoder().to(DEVICE)
     criterion = torch.nn.MSELoss()
     optimizer = optim.Adam(model.parameters(), lr=LEARNING_RATE)
 
-    print("\nRozpoczynam trening Autoencodera na Paderborn...")
+    print("\nRozpoczynam trening dedykowanego Autoencodera na Paderborn...")
     best_val_loss = float('inf')
     best_state = None
 
@@ -88,7 +79,7 @@ def main():
             best_state = {name: value.detach().clone() for name, value in model.state_dict().items()}
 
     # Zapis modelu JIT
-    best_model = Conv1DAutoencoder()
+    best_model = PaderbornAutoencoder()
     best_model.load_state_dict({name: value.cpu() for name, value in best_state.items()})
     best_model.eval()
 
@@ -98,7 +89,7 @@ def main():
     with open(model_dir / MODEL_PATH.name, "wb") as model_file:
         torch.jit.save(traced_model, model_file)
 
-    print(f"\nTrening Autoencodera Paderborn zakończony! Najlepszy Val Loss: {best_val_loss:.6f}")
+    print(f"\nTrening dedykowany Paderborn zakończony! Najlepszy Val Loss: {best_val_loss:.6f}")
     print(f"Model zapisany w: {MODEL_PATH}")
 
 if __name__ == "__main__":

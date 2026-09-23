@@ -5,11 +5,10 @@ from paderborn_config import N
 
 def process_paderborn_mat(file_path):
     """
-    Wczytuje plik .mat z Paderborn i znajduje największą tablicę numeryczną (wibracje 64kHz),
-    przeszukując rekurencyjnie całą zawartość pliku (ignorując nazwy pól).
+    Uniwersalny parser Paderborn: przeszukuje całą zawartość pliku .mat 
+    i wyciąga najdłuższy sygnał numeryczny (wibracje 64kHz) rekurencyjnie.
     """
     try:
-        # Wczytanie pliku .mat
         mat_data = scipy.io.loadmat(file_path, struct_as_record=False, squeeze_me=True)
         
         signal = None
@@ -58,11 +57,9 @@ def process_paderborn_mat(file_path):
                     
                 return np.array(spectra)
                 
-        print(f"Nie znaleziono sygnału w pliku: {file_path.name}")
         return None
         
     except Exception as e:
-        print(f"Błąd przy odczycie pliku .mat {file_path.name}: {e}")
         return None
 
 def load_paderborn_folder(folder_path, max_files=20):
