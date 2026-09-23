@@ -12,7 +12,7 @@ def main():
     
     # Bezpieczne ładowanie modelu JIT
     with MODEL_PATH.open("rb") as model_file:
-        model = torch.jit.load(model_file, map_location=DEVICE)
+        model = torch.jit.load(model_file, map_location='cpu')
     model.eval()
     
     scaler = joblib.load(SCALER_PATH)
@@ -47,7 +47,7 @@ def main():
     # Inferencja
     print("Uruchamianie wnioskowania na zbiorze testowym...")
     with torch.no_grad():
-        tensor_in = torch.tensor(X_test, dtype=torch.float32).to(DEVICE)
+        tensor_in = torch.tensor(X_test, dtype=torch.float32)
         outputs = model(tensor_in)
         # Obliczanie błędu rekonstrukcji (MSE) dla każdego okna
         mse_errors = torch.mean(torch.nn.functional.mse_loss(outputs, tensor_in, reduction='none'), dim=1)
