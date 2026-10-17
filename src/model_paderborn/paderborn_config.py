@@ -2,7 +2,7 @@ from pathlib import Path
 import torch_directml
 
 FS = 64000            
-N = 2048
+N = 16384
 BATCH_SIZE = 64
 EPOCHS = 30
 LEARNING_RATE = 0.001
