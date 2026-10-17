@@ -16,7 +16,7 @@ Fs = 20_000
 
 def load_data_from_file(filepath: str, no_test: int) -> pd.DataFrame:
     """
-        Loads a single file and created a dataframe for that:
+        Loads a single file and creates a dataframe for that:
         - Creates labels for the dataframe,
         - Calculates: 
             a) Curtosis,
@@ -88,6 +88,8 @@ def create_full_dataframe(filepath: Path, no_test: int) -> pd.DataFrame:
             list_dataframes.append(df)
         except FileNotFoundError as e:
             print(f"File {file} does not exists: {e}")
+        except Exception as e:
+            print(f"Something unexpected happened: {e}")
 
     if list_dataframes:
         dataframe = pd.concat(list_dataframes, ignore_index=True)
