@@ -15,5 +15,5 @@ print(df_test_1.head())
 print(df_test_1.columns)
 
 plt.title("Spektogram dla Testu nr. 1")
-df_test_1.plot(['B1_X_FFT_Band_Low', 'B1_X_FFT_Band_Mid', 'B1_X_FFT_Band_High'],)
+df_test_1.plot(['B1_X_FFT_Band_Low', 'B1_X_FFT_Band_Mid', 'B1_X_FFT_Band_High'])
 plt.show()
