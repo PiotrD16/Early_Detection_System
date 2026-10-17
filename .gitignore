@@ -1,5 +1,10 @@
 dataset/
 datasets/
+!datasets/
+datasets/*
+!datasets/Paderborn/
+datasets/Paderborn/*
+!datasets/Paderborn/README.md
 data/
 
 *.pt

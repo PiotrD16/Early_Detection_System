@@ -70,10 +70,13 @@ def create_full_dataframe(filepath: Path) -> pd.DataFrame:
 
     df_list = []
 
-    for file in sorted(filepath.iterdir()):
-        if file.is_dir() or file.name.startswith('.'):
-            continue
-
+    csv_files = sorted(
+        file
+        for file in filepath.rglob('*.csv')
+        if file.is_file()
+        and not any(part.startswith('.') for part in file.relative_to(filepath).parts)
+    )
+    for file in csv_files:
         try:
             df = process_single_file(file)
             df_list.append(df)

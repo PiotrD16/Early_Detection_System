@@ -14,6 +14,13 @@ PATHDIR_TEST3 = BASE_DIR.parent.parent / "datasets" / "Nasa_Bearing" / "3rd_test
 # Signal Params:
 Fs = 20_000
 
+def _validate_test_number(no_test: int) -> None:
+    if not isinstance(no_test, int) or isinstance(no_test, bool):
+        raise TypeError("Parametr 'no_test' musi być liczbą całkowitą (1, 2 lub 3).")
+    if no_test not in (1, 2, 3):
+        raise ValueError("Parametr 'no_test' musi mieć wartość 1, 2 lub 3.")
+
+
 def load_data_from_file(filepath: str, no_test: int) -> pd.DataFrame:
     """
         Loads a single file and creates a dataframe for that:
@@ -26,6 +33,9 @@ def load_data_from_file(filepath: str, no_test: int) -> pd.DataFrame:
         - Creates a DataFrame from readed file and labels,
         - Returns a DataFrame
     """
+
+    _validate_test_number(no_test)
+
     filepath = Path(filepath)
     try:
         if no_test == 1:
@@ -72,10 +82,7 @@ def create_full_dataframe(filepath: Path, no_test: int) -> pd.DataFrame:
         raise TypeError("Parametr 'filepath' musi być obiektem typu pathlib.Path")
     if not filepath.exists():
         raise FileNotFoundError(f"Plik pod ścieżką '{filepath}' nie istnieje.")
-    if not isinstance(no_test, int) or isinstance(no_test, bool):
-        raise TypeError("Parametr 'no_test' musi być liczbą całkowitą (1, 2 lub 3).")
-    if no_test < 0:
-        raise ValueError("Parametr 'no_test' nie może być liczbą ujemną (Dozwolone wartosci: 1, 2 lub 3).")
+    _validate_test_number(no_test)
 
     list_dataframes: pd.DataFrame = []
 
