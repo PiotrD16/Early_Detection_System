@@ -67,7 +67,11 @@ def load_data_from_file(filepath: Path):
             "Bearing_State": parts[3] if len(parts) > 3 else None,
         }
 
-        signal = signal.astype(np.float64, copy=False)
+        signal = signal.astype(np.float32, copy=False)
+        target_samples = 131_072
+        if len(signal) < target_samples:
+            return None, None, None
+        signal = signal[:target_samples]
 
         # Usunięcie DC i trendu liniowego
         signal = detrend(signal, type='linear')
@@ -162,7 +166,7 @@ def create_full_dataset_for_bearing(filepath: Path):
             raise ValueError(f"Niespójne długości FFT: {sorted(lengths)}")
 
         dataframe_features = pd.DataFrame(list_features)
-        spectrogram_matrix = np.array(list_fft_amps).T
-        return dataframe_features, spectrogram_matrix, frequencies
+        fft_feature_matrix = np.array(list_fft_amps)
+        return dataframe_features, fft_feature_matrix, frequencies
 
     return None, None, None
