@@ -4,6 +4,7 @@ from scipy.fft import rfft, rfftfreq
 from scipy.io import loadmat
 from pathlib import Path
 from scipy.signal import get_window, detrend
+from scipy import stats
 
 Fs = 64_000
 
@@ -79,15 +80,15 @@ def load_data_from_file(filepath: Path):
         max_amp = np.max(np.abs(signal))
         mean_abs_value = np.mean(np.abs(signal))
         shape_factor = RMS / (mean_abs_value + 1e-6)
+        mianownik_do_margin_factor = np.mean(np.sqrt(np.abs(signal))) ** 2
 
-        # pd.Series.kurtosis() zwraca excess kurtosis (odejmuje 3)
-        features["Kurtosis"] = pd.Series(signal).kurtosis()
-        features["Skewness"] = pd.Series(signal).skew()
+        features["Kurtosis"] = stats.kurtosis(signal, fisher=True) # Excess kurtosis (odejmuje 3)
+        features["Skewness"] = stats.skew(signal)
         features["RMS"] = RMS
         features["Max_Amp"] = max_amp
         features["Crest_Factor"] = max_amp / (RMS + 1e-6)
         features["Shape_Factor"] = shape_factor
-
+        features["Margin_Factor"] = max_amp / (mianownik_do_margin_factor + 1e-6)
         # FFT: widmo amplitudowe jednostronne
         fft_amps = np.abs(rfft(window * signal))
         fft_amps *= 2 / window.sum()   # sinus o amplitudzie A → pik = A
@@ -101,7 +102,7 @@ def load_data_from_file(filepath: Path):
             np.sum((fft_freqs ** 2) * fft_amps) / (np.sum(fft_amps) + 1e-6)
         )
 
-        return pd.DataFrame([features]), fft_amps, fft_freqs
+        return features, fft_amps, fft_freqs
 
     except (ValueError, OSError, KeyError) as e:
         print(f"Błąd w pliku {filepath.name}: {e}")
@@ -133,7 +134,7 @@ def create_full_dataset_for_bearing(filepath: Path):
         and not folder.name.startswith(('KA', 'KI', 'KB'))
     ]
 
-    list_dataframes = []
+    list_features = []
     list_fft_amps = []
     frequencies = None
 
@@ -143,10 +144,10 @@ def create_full_dataset_for_bearing(filepath: Path):
 
         for file in mat_files:
             try:
-                df_feat, amps, freqs = load_data_from_file(file)
+                features, amps, freqs = load_data_from_file(file)
 
-                if df_feat is not None:
-                    list_dataframes.append(df_feat)
+                if features is not None:
+                    list_features.append(features)
                     list_fft_amps.append(amps)
                     if frequencies is None:
                         frequencies = freqs
@@ -154,13 +155,13 @@ def create_full_dataset_for_bearing(filepath: Path):
             except Exception as e:
                 print(f"Coś poszło nie tak dla pliku {file.name}: {e}")
 
-    if list_dataframes:
+    if list_features:
         # Spójność długości FFT
         lengths = {len(a) for a in list_fft_amps}
         if len(lengths) != 1:
             raise ValueError(f"Niespójne długości FFT: {sorted(lengths)}")
 
-        dataframe_features = pd.concat(list_dataframes, ignore_index=True)
+        dataframe_features = pd.DataFrame(list_features)
         spectrogram_matrix = np.array(list_fft_amps).T
         return dataframe_features, spectrogram_matrix, frequencies
 

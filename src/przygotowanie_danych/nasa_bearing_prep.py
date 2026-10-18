@@ -4,6 +4,7 @@ from pathlib import Path
 from scipy.fft import rfft, rfftfreq
 from scipy.signal import get_window, detrend
 import datetime
+from scipy import stats
 
 Fs = 20_000
 
@@ -36,7 +37,7 @@ def load_data_from_file(filepath: Path, no_test: int, target_col: str):
         raise ValueError(f"Kolumna '{target_col}' nie występuje w teście nr {no_test}. Wybierz z: {column_names}")
 
     try:
-        dataframe_raw = pd.read_csv(filepath, sep='\t', header=None, names=column_names)
+        dataframe_raw = pd.read_csv(filepath, sep='\t', header=None, names=column_names, usecols=[target_col])
         timestamp = datetime.datetime.strptime(filepath.name, "%Y.%m.%d.%H.%M.%S")
         
         # Pobieramy sygnał tylko dla interesującego nas łożyska
@@ -51,22 +52,23 @@ def load_data_from_file(filepath: Path, no_test: int, target_col: str):
         max_amp = np.max(np.abs(signal))
         mean_abs_value = np.mean(np.abs(signal))
         shape_factor = RMS / (mean_abs_value + 1e-6)
-        skewness = pd.Series(signal).skew() # skosnosc
+        mianownik_do_margin_factor = np.mean(np.sqrt(np.abs(signal))) ** 2
         
         features = {
             "Timestamp": timestamp,
             f"{target_col}_RMS": RMS,
-            f"{target_col}_Kurtosis": pd.Series(signal).kurtosis(), # excess kurtosis (subtracts 3 from a result)
-            f"{target_col}_Skewness": skewness,
+            f"{target_col}_Kurtosis": stats.kurtosis(signal, fisher=True), # excess kurtosis (subtracts 3 from a result)
+            f"{target_col}_Skewness": stats.skew(signal),
             f"{target_col}_Max_Amp": max_amp,
             f"{target_col}_Crest_Factor": max_amp / (RMS + 1e-6),
-            f"{target_col}_Shape_Factor": shape_factor
+            f"{target_col}_Shape_Factor": shape_factor,
+            f"{target_col}_Margin_Factor": max_amp / (mianownik_do_margin_factor + 1e-6)
         }
 
         # Obliczanie FFT - widmo amplitudowe (jednostronne), jednostka = jednostka sygnału
         fft_amps = np.abs(rfft(window * signal))
         # fft_amps sa znieksztalcone przed okno Hanna wiec do wykresu warto je przeskalowac:
-        fft_amps *= 2 / window.sum() # normalizacja aby wysokosc piku na wykresie odpowiadala rzeczywistej amplitudzies
+        fft_amps *= 2 / window.sum() # normalizacja aby wysokosc piku na wykresie odpowiadala rzeczywistej amplitudzie
         fft_freqs = rfftfreq(len(signal), d=1/Fs)
 
         # Obliczanie wskaźników widmowych
@@ -76,7 +78,7 @@ def load_data_from_file(filepath: Path, no_test: int, target_col: str):
         features[f"{target_col}_Freq_Centroid"] = frequency_centroid
         features[f"{target_col}_Freq_RMS"] = frequency_rms
 
-        return pd.DataFrame([features]), fft_amps, fft_freqs
+        return features, fft_amps, fft_freqs
 
     except Exception as e:
         print(f"Błąd w pliku {filepath.name}: {e}")
@@ -97,7 +99,7 @@ def create_full_dataset_for_bearing(filepath: Path, no_test: int, target_col: st
         raise FileNotFoundError(f"Plik pod ścieżką '{filepath}' nie istnieje.")
     _validate_test_number(no_test)
 
-    list_dataframes = []
+    list_features = []
     list_fft_amps = []
     frequencies = None
     expected_len = None
@@ -106,16 +108,16 @@ def create_full_dataset_for_bearing(filepath: Path, no_test: int, target_col: st
         if file.is_dir() or file.name.startswith('.'):
             continue
         try:
-            df_feat, amps, freqs = load_data_from_file(file, no_test, target_col)
+            features, amps, freqs = load_data_from_file(file, no_test, target_col)
             
-            if df_feat is not None:
+            if features is not None:
                 if expected_len is None:
                     expected_len = len(amps)
                 elif len(amps) != expected_len:
                     print(f"Pominięto {file.name}: długość sygnału {len(amps)} != {expected_len}")
                     continue
 
-                list_dataframes.append(df_feat)
+                list_features.append(features)
                 list_fft_amps.append(amps)
                 if frequencies is None:
                     frequencies = freqs
@@ -123,10 +125,10 @@ def create_full_dataset_for_bearing(filepath: Path, no_test: int, target_col: st
         except Exception as e:
             print(f"Coś poszło nie tak dla pliku {file.name}: {e}")
 
-    if list_dataframes:
-        dataframe_features = pd.concat(list_dataframes, ignore_index=True)
+    if list_features:
+        dataframe_features = pd.DataFrame(list_features)
         dataframe_features["Timestamp"] = pd.to_datetime(dataframe_features["Timestamp"])
-        spectrogram_matrix = np.array(list_fft_amps).T 
-        return dataframe_features, spectrogram_matrix, frequencies
+        waterfall_matrix = np.array(list_fft_amps).T 
+        return dataframe_features, waterfall_matrix, frequencies
     else: 
         return None, None, None
