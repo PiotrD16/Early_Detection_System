@@ -2,6 +2,7 @@ import numpy as np
 import pandas as pd
 from pathlib import Path
 from scipy.fft import rfft, rfftfreq
+from scipy.signal import get_window, detrend
 
 # All necessary filepaths
 BASE_DIR = Path(__file__).resolve().parent
@@ -17,58 +18,108 @@ OVERHANG_DIR = MAFAULDA_ROOT / "overhang"
 # Signal params:
 Fs = 50_000
 
-def process_single_file(filepath: Path) -> pd.DataFrame:
-    """
-        Loads a single file and created a dataframe for that:
-        - Creates labels for the dataframe,
-        - Extracts only necessary columns (column 1 and 8 has data from microphone and tachometer so it is not necessary)
-        - Calculates: 
-            a) Curtosis,
-            b) Round-Mean Square,
-            c) Timestamp (from a filename),
-            d) FFT and Frequencies for some visualization on a plot in case
-        - Creates a DataFrame from readed file and labels,
-        - Returns a DataFrame
-    """
+# Kolumny danych wibracyjnych (indeksy 1-6; kol. 0 = tachometr, kol. 7 = mikrofon)
+COLUMN_NAMES = [
+    'Underhang_Axial', 'Underhang_Radial', 'Underhang_Tangential',
+    'Overhang_Axial', 'Overhang_Radial', 'Overhang_Tangential'
+]
+USED_COLUMN_INDICES = [1, 2, 3, 4, 5, 6]
 
+
+def load_data_from_file(filepath: Path, target_col: str):
+    """
+    Ładuje pojedynczy plik MaFaulDa i wylicza cechy oraz FFT dla WYBRANEJ kolumny/kanału (target_col).
+
+    Pipeline identyczny jak dla NASA:
+      - float64 + detrend liniowy,
+      - okno Hanna przed FFT,
+      - widmo amplitudowe jednostronne (2 / sum(window)),
+      - cechy czasowe: RMS, Kurtosis (excess), Skewness, Max_Amp, Crest_Factor, Shape_Factor,
+      - cechy widmowe: Freq_Centroid, Freq_RMS.
+
+    Zwraca:
+        pd.DataFrame (1 wiersz z cechami), np.array (amplitudy FFT), np.array (częstotliwości)
+    """
     filepath = Path(filepath)
-    used_column_indices = [1, 2, 3, 4, 5, 6]
-    column_names = ['Underhang_Axial', 'Underhang_Radial', 'Underhang_Tangential', 'Overhang_Axial', 'Overhang_Radial', 'Overhang_Tangential']
 
-    dataframe_raw = pd.read_csv(filepath, sep=',', header=None, usecols=used_column_indices, names=column_names)
+    if target_col not in COLUMN_NAMES:
+        raise ValueError(
+            f"Kolumna '{target_col}' nie występuje w MaFaulDa. Wybierz z: {COLUMN_NAMES}"
+        )
 
-    features = {"Filename": filepath.name}
+    try:
+        dataframe_raw = pd.read_csv(
+            filepath, sep=',', header=None,
+            usecols=USED_COLUMN_INDICES, names=COLUMN_NAMES
+        )
 
-    for column in column_names:
-        signal = dataframe_raw[column].values
+        # MaFaulDa nie ma daty w nazwie pliku — zostaje Filename jako identyfikator
+        features = {"Filename": filepath.name}
 
-        features[f"{column}_Kurtosis"] = pd.Series(signal).kurtosis()
-        features[f"{column}_RMS"] = np.sqrt(np.mean(signal ** 2))
+        signal = dataframe_raw[target_col].to_numpy(dtype=np.float64)
 
-        fft_amps = np.abs(rfft(signal))
-        fft_freqs = rfftfreq(len(signal), d=1/Fs)
+        # Usunięcie DC i trendu liniowego
+        signal = detrend(signal, type='linear')
 
-        features[f'{column}_FFT_Band_Low'] = np.mean(fft_amps[(fft_freqs >= 0) & (fft_freqs < 2000)])
-        features[f'{column}_FFT_Band_Mid'] = np.mean(fft_amps[(fft_freqs >= 2000) & (fft_freqs < 8000)])
-        features[f'{column}_FFT_Band_High'] = np.mean(fft_amps[(fft_freqs >= 8000) & (fft_freqs <= 25000)])
+        # Okno Hanna przed FFT
+        window = get_window('hann', len(signal))
 
-        features[f"{column}_FFT_MAX"] = np.max(fft_amps)
+        # Cechy czasowe:
+        RMS = np.sqrt(np.mean(signal ** 2))
+        max_amp = np.max(np.abs(signal))
+        mean_abs_value = np.mean(np.abs(signal))
+        shape_factor = RMS / (mean_abs_value + 1e-6)
 
-    return pd.DataFrame([features])
+        features[f"{target_col}_RMS"] = RMS
+        # pd.Series.kurtosis() zwraca excess kurtosis (odejmuje 3)
+        features[f"{target_col}_Kurtosis"] = pd.Series(signal).kurtosis()
+        features[f"{target_col}_Skewness"] = pd.Series(signal).skew()
+        features[f"{target_col}_Max_Amp"] = max_amp
+        features[f"{target_col}_Crest_Factor"] = max_amp / (RMS + 1e-6)
+        features[f"{target_col}_Shape_Factor"] = shape_factor
 
-def create_full_dataframe(filepath: Path) -> pd.DataFrame:
+        # FFT: widmo amplitudowe jednostronne
+        fft_amps = np.abs(rfft(window * signal))
+        fft_amps *= 2 / window.sum()   # sinus o amplitudzie A → pik = A
+        fft_freqs = rfftfreq(len(signal), d=1 / Fs)
+
+        # Wskaźniki widmowe
+        features[f"{target_col}_Freq_Centroid"] = (
+            np.sum(fft_freqs * fft_amps) / (np.sum(fft_amps) + 1e-6)
+        )
+        features[f"{target_col}_Freq_RMS"] = np.sqrt(
+            np.sum((fft_freqs ** 2) * fft_amps) / (np.sum(fft_amps) + 1e-6)
+        )
+
+        return pd.DataFrame([features]), fft_amps, fft_freqs
+
+    except (pd.errors.ParserError, pd.errors.EmptyDataError, ValueError, OSError) as e:
+        print(f"Błąd w pliku {filepath.name}: {e}")
+        return None, None, None
+
+
+def create_full_dataset_for_bearing(filepath: Path, target_col: str):
     """
-        Creates a complete DataFrame from a normal data (data without any anomalies):
-        - Passes a textfile to 'load_data_from_file',
-        - Then concats received DataFrames to 'df' object,
-        - Returns complete DataFrame
+    Tworzy kompletny zestaw danych dla konkretnego kanału na przestrzeni całego zbioru.
+    Lustro funkcji NASA 'create_full_dataset_for_bearing'.
+
+    Zwraca:
+        - dataframe_features  (zbiorcza tabela cech ze wszystkich plików),
+        - spectrogram_matrix  (macierz 2D amplitud FFT [liczba_częstotliwości, liczba_plików]),
+        - frequencies         (wektor osi częstotliwości w Hz).
     """
     if not isinstance(filepath, Path):
         raise TypeError("Parametr 'filepath' musi być obiektem typu pathlib.Path")
     if not filepath.exists():
         raise FileNotFoundError(f"Plik pod ścieżką '{filepath}' nie istnieje.")
+    if target_col not in COLUMN_NAMES:
+        raise ValueError(
+            f"Kolumna '{target_col}' nie występuje w MaFaulDa. Wybierz z: {COLUMN_NAMES}"
+        )
 
-    df_list = []
+    list_dataframes = []
+    list_fft_amps = []
+    frequencies = None
 
     csv_files = sorted(
         file
@@ -76,16 +127,28 @@ def create_full_dataframe(filepath: Path) -> pd.DataFrame:
         if file.is_file()
         and not any(part.startswith('.') for part in file.relative_to(filepath).parts)
     )
+
     for file in csv_files:
         try:
-            df = process_single_file(file)
-            df_list.append(df)
-        except FileNotFoundError as e:
-            print(f"File {file} was not found: {e}")
-        except Exception as e:
-            print(f"Something unexpected happened: {e}")
+            df_feat, amps, freqs = load_data_from_file(file, target_col)
 
-    if df_list:
-        return pd.concat(df_list, ignore_index=True)
-    else: 
-        return None
+            if df_feat is not None:
+                list_dataframes.append(df_feat)
+                list_fft_amps.append(amps)
+                if frequencies is None:
+                    frequencies = freqs
+
+        except Exception as e:
+            print(f"Coś poszło nie tak dla pliku {file.name}: {e}")
+
+    if list_dataframes:
+        # Spójność długości FFT
+        lengths = {len(a) for a in list_fft_amps}
+        if len(lengths) != 1:
+            raise ValueError(f"Niespójne długości FFT: {sorted(lengths)}")
+
+        dataframe_features = pd.concat(list_dataframes, ignore_index=True)
+        spectrogram_matrix = np.array(list_fft_amps).T
+        return dataframe_features, spectrogram_matrix, frequencies
+
+    return None, None, None

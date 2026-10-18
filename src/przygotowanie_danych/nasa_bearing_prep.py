@@ -1,18 +1,17 @@
 import pandas as pd
 import numpy as np
 from pathlib import Path
-from sklearn.impute import SimpleImputer
 from scipy.fft import rfft, rfftfreq
+from scipy.signal import get_window, detrend
 import datetime
 
-# Dataset Directory (choose one)
+Fs = 20_000
+
 BASE_DIR = Path(__file__).resolve().parent
 PATHDIR_TEST1 = BASE_DIR.parent.parent / "datasets" / "Nasa_Bearing" / "1st_test" / "1st_test"
 PATHDIR_TEST2 = BASE_DIR.parent.parent / "datasets" / "Nasa_Bearing" / "2nd_test" / "2nd_test"
 PATHDIR_TEST3 = BASE_DIR.parent.parent / "datasets" / "Nasa_Bearing" / "3rd_test" / "4th_test" / "txt"
 
-# Signal Params:
-Fs = 20_000
 
 def _validate_test_number(no_test: int) -> None:
     if not isinstance(no_test, int) or isinstance(no_test, bool):
@@ -20,63 +19,77 @@ def _validate_test_number(no_test: int) -> None:
     if no_test not in (1, 2, 3):
         raise ValueError("Parametr 'no_test' musi mieć wartość 1, 2 lub 3.")
 
-
-def load_data_from_file(filepath: str, no_test: int) -> pd.DataFrame:
+def load_data_from_file(filepath: Path, no_test: int, target_col: str):
     """
-        Loads a single file and creates a dataframe for that:
-        - Creates labels for the dataframe,
-        - Calculates: 
-            a) Curtosis,
-            b) Round-Mean Square,
-            c) Timestamp (from a filename),
-            d) FFT and Frequencies for some visualization on a plot in case
-        - Creates a DataFrame from readed file and labels,
-        - Returns a DataFrame
+    Ładuje pojedynczy plik i wylicza cechy oraz FFT dla WYBRANEJ kolumny/łożyska (target_col).
+    Zwraca: pd.DataFrame (z cechami), np.array (amplitudy FFT), np.array (częstotliwości)
     """
-
     _validate_test_number(no_test)
-
     filepath = Path(filepath)
+    
+    if no_test == 1:
+        column_names = ['B1_X', 'B1_Y', 'B2_X', 'B2_Y', 'B3_X', 'B3_Y', 'B4_X', 'B4_Y']
+    elif no_test in (2, 3):
+        column_names = ['B1', 'B2', 'B3', 'B4']
+
+    if target_col not in column_names:
+        raise ValueError(f"Kolumna '{target_col}' nie występuje w teście nr {no_test}. Wybierz z: {column_names}")
+
     try:
-        if no_test == 1:
-            column_names = ['B1_X', 'B1_Y', 'B2_X', 'B2_Y', 'B3_X', 'B3_Y', 'B4_X', 'B4_Y']
-
-        elif no_test == 2 or no_test == 3:
-            column_names = ['B1', 'B2', 'B3', 'B4']
-
         dataframe_raw = pd.read_csv(filepath, sep='\t', header=None, names=column_names)
         timestamp = datetime.datetime.strptime(filepath.name, "%Y.%m.%d.%H.%M.%S")
+        
+        # Pobieramy sygnał tylko dla interesującego nas łożyska
+        signal = dataframe_raw[target_col].to_numpy(dtype=np.float64)
+        signal = detrend(signal, type='linear')
+
+        # Nakldanie okna Hanna
+        window = get_window('hann', len(signal))
+
+        # Obliczanie cech czasowych
+        RMS = np.sqrt(np.mean(signal ** 2))
+        max_amp = np.max(np.abs(signal))
+        mean_abs_value = np.mean(np.abs(signal))
+        shape_factor = RMS / (mean_abs_value + 1e-6)
+        skewness = pd.Series(signal).skew() # skosnosc
+        
         features = {
-            "Timestamp": timestamp
+            "Timestamp": timestamp,
+            f"{target_col}_RMS": RMS,
+            f"{target_col}_Kurtosis": pd.Series(signal).kurtosis(), # excess kurtosis (subtracts 3 from a result)
+            f"{target_col}_Skewness": skewness,
+            f"{target_col}_Max_Amp": max_amp,
+            f"{target_col}_Crest_Factor": max_amp / (RMS + 1e-6),
+            f"{target_col}_Shape_Factor": shape_factor
         }
 
-        # Dla każdego łożyska liczymy te wszystkie parametry wymienione powyżej
-        for col in column_names:
-            signal = dataframe_raw[col].values
+        # Obliczanie FFT - widmo amplitudowe (jednostronne), jednostka = jednostka sygnału
+        fft_amps = np.abs(rfft(window * signal))
+        # fft_amps sa znieksztalcone przed okno Hanna wiec do wykresu warto je przeskalowac:
+        fft_amps *= 2 / window.sum() # normalizacja aby wysokosc piku na wykresie odpowiadala rzeczywistej amplitudzies
+        fft_freqs = rfftfreq(len(signal), d=1/Fs)
 
-            features[f"{col}_RMS"] = np.sqrt(np.mean(signal ** 2))
-            features[f"{col}_Curtosis"] = pd.Series(signal).kurtosis()
+        # Obliczanie wskaźników widmowych
+        frequency_centroid = np.sum(fft_freqs * fft_amps) / (np.sum(fft_amps) + 1e-6)
+        frequency_rms = np.sqrt(np.sum((fft_freqs ** 2) * fft_amps) / (np.sum(fft_amps) + 1e-6))
 
-            fft_amps = np.abs(rfft(signal))
-            fft_freqs = rfftfreq(len(signal), d=1/Fs)
+        features[f"{target_col}_Freq_Centroid"] = frequency_centroid
+        features[f"{target_col}_Freq_RMS"] = frequency_rms
 
-            features[f'{col}_FFT_Band_Low'] = np.mean(fft_amps[(fft_freqs >= 0) & (fft_freqs < 2000)])
-            features[f'{col}_FFT_Band_Mid'] = np.mean(fft_amps[(fft_freqs >= 2000) & (fft_freqs < 5000)])
-            features[f'{col}_FFT_Band_High'] = np.mean(fft_amps[(fft_freqs >= 5000) & (fft_freqs <= 10000)])
-
-            features[f"{col}_MAX_AMP"] = np.max(fft_amps)
-        return pd.DataFrame([features])
+        return pd.DataFrame([features]), fft_amps, fft_freqs
 
     except Exception as e:
-        print(f"Something went wrong: {e}")
+        print(f"Błąd w pliku {filepath.name}: {e}")
+        return None, None, None
 
 
-def create_full_dataframe(filepath: Path, no_test: int) -> pd.DataFrame:
+def create_full_dataset_for_bearing(filepath: Path, no_test: int, target_col: str):
     """
-        Creates a complete DataFrame for a specific test number:
-        - Passes a textfile to 'load_data_from_file',
-        - Then concats received DataFrames to 'df' object,
-        - Returns complete DataFrame for a specific test
+    Tworzy kompletny zestaw danych dla konkretnego łożyska na przestrzeni całego testu.
+    Zwraca: 
+        - dataframe_features (zbiorcza tabela cech ze wszystkich plików)
+        - spectrogram_matrix (macierz 2D amplitud FFT o kształcie [liczba_częstotliwości, liczba_plików])
+        - frequencies (wektor opisujący oś częstotliwości w Hz)
     """
     if not isinstance(filepath, Path):
         raise TypeError("Parametr 'filepath' musi być obiektem typu pathlib.Path")
@@ -84,22 +97,36 @@ def create_full_dataframe(filepath: Path, no_test: int) -> pd.DataFrame:
         raise FileNotFoundError(f"Plik pod ścieżką '{filepath}' nie istnieje.")
     _validate_test_number(no_test)
 
-    list_dataframes: pd.DataFrame = []
+    list_dataframes = []
+    list_fft_amps = []
+    frequencies = None
+    expected_len = None
 
     for file in sorted(filepath.iterdir()):
-
         if file.is_dir() or file.name.startswith('.'):
             continue
         try:
-            df = load_data_from_file(file, no_test)
-            list_dataframes.append(df)
-        except FileNotFoundError as e:
-            print(f"File {file} does not exists: {e}")
+            df_feat, amps, freqs = load_data_from_file(file, no_test, target_col)
+            
+            if df_feat is not None:
+                if expected_len is None:
+                    expected_len = len(amps)
+                elif len(amps) != expected_len:
+                    print(f"Pominięto {file.name}: długość sygnału {len(amps)} != {expected_len}")
+                    continue
+
+                list_dataframes.append(df_feat)
+                list_fft_amps.append(amps)
+                if frequencies is None:
+                    frequencies = freqs
+                    
         except Exception as e:
-            print(f"Something unexpected happened: {e}")
+            print(f"Coś poszło nie tak dla pliku {file.name}: {e}")
 
     if list_dataframes:
-        dataframe = pd.concat(list_dataframes, ignore_index=True)
-        return dataframe
+        dataframe_features = pd.concat(list_dataframes, ignore_index=True)
+        dataframe_features["Timestamp"] = pd.to_datetime(dataframe_features["Timestamp"])
+        spectrogram_matrix = np.array(list_fft_amps).T 
+        return dataframe_features, spectrogram_matrix, frequencies
     else: 
-        return None
+        return None, None, None

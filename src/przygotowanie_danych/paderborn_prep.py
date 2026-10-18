@@ -3,12 +3,14 @@ import pandas as pd
 from scipy.fft import rfft, rfftfreq
 from scipy.io import loadmat
 from pathlib import Path
+from scipy.signal import get_window, detrend
 
 Fs = 64_000
 
 # Path to the dataset:
 BASE_DIR = Path(__file__).resolve().parent
 PADERBORN_ROOT = BASE_DIR.parent.parent / "datasets" / "Paderborn"
+
 
 def extract_vibration_from_mat(filepath: Path) -> np.ndarray:
     """
@@ -35,47 +37,86 @@ def extract_vibration_from_mat(filepath: Path) -> np.ndarray:
 
     raise ValueError(f"Channel 'vibration_1' not found in {filepath}")
 
-def process_single_file(filename: Path):
+
+def load_data_from_file(filepath: Path):
     """
-        Processes one .mat file, calculates Kurtosis, RMS, FFT and applies
-        metadata from a filename
+    Przetwarza pojedynczy plik .mat Paderborn (kanał 'vibration_1' — odczyt bez zmian).
+
+    Pipeline spójny z NASA / MaFaulDa:
+      - float64 + detrend liniowy,
+      - okno Hanna przed FFT,
+      - widmo amplitudowe jednostronne (2 / sum(window)),
+      - cechy czasowe: RMS, Kurtosis (excess), Skewness, Max_Amp, Crest_Factor, Shape_Factor,
+      - cechy widmowe: Freq_Centroid, Freq_RMS.
+
+    Zwraca:
+        pd.DataFrame (1 wiersz z cechami), np.array (amplitudy FFT), np.array (częstotliwości)
     """
+    filepath = Path(filepath)
+
     try:
-        path = Path(filename)
-        signal = extract_vibration_from_mat(path)
-        parts = path.stem.split('_')
+        signal = extract_vibration_from_mat(filepath)
+        parts = filepath.stem.split('_')
 
         features = {
-            "Filename": path,
-            "Rotation_Speed": parts[0],
-            "Torque": parts[1],
-            "Force": parts[2],
-            "Bearing_State": parts[3]
+            "Filename": filepath.name,
+            "Rotation_Speed": parts[0] if len(parts) > 0 else None,
+            "Torque": parts[1] if len(parts) > 1 else None,
+            "Force": parts[2] if len(parts) > 2 else None,
+            "Bearing_State": parts[3] if len(parts) > 3 else None,
         }
 
+        signal = signal.astype(np.float64, copy=False)
+
+        # Usunięcie DC i trendu liniowego
+        signal = detrend(signal, type='linear')
+
+        # Okno Hanna przed FFT
+        window = get_window('hann', len(signal))
+
+        # Cechy czasowe
+        RMS = np.sqrt(np.mean(signal ** 2))
+        max_amp = np.max(np.abs(signal))
+        mean_abs_value = np.mean(np.abs(signal))
+        shape_factor = RMS / (mean_abs_value + 1e-6)
+
+        # pd.Series.kurtosis() zwraca excess kurtosis (odejmuje 3)
         features["Kurtosis"] = pd.Series(signal).kurtosis()
-        features["RMS"] = np.sqrt(np.mean(signal ** 2))
+        features["Skewness"] = pd.Series(signal).skew()
+        features["RMS"] = RMS
+        features["Max_Amp"] = max_amp
+        features["Crest_Factor"] = max_amp / (RMS + 1e-6)
+        features["Shape_Factor"] = shape_factor
 
-        fft_amps = np.abs(rfft(signal))
-        fft_freqs = rfftfreq(len(signal), d=1/Fs)
+        # FFT: widmo amplitudowe jednostronne
+        fft_amps = np.abs(rfft(window * signal))
+        fft_amps *= 2 / window.sum()   # sinus o amplitudzie A → pik = A
+        fft_freqs = rfftfreq(len(signal), d=1 / Fs)
 
-        features['Vibration_FFT_Band_Low'] = np.mean(fft_amps[(fft_freqs >= 0) & (fft_freqs < 1500)])
-        features['Vibration_FFT_Band_Mid'] = np.mean(fft_amps[(fft_freqs >= 1500) & (fft_freqs < 8000)])
-        features['Vibration_FFT_Band_High'] = np.mean(fft_amps[(fft_freqs >= 8000) & (fft_freqs <= 32000)])
-        features["Vibration_FFT_MAX"] = np.max(fft_amps)
+        #Wskaźniki widmowe
+        features["Freq_Centroid"] = (
+            np.sum(fft_freqs * fft_amps) / (np.sum(fft_amps) + 1e-6)
+        )
+        features["Freq_RMS"] = np.sqrt(
+            np.sum((fft_freqs ** 2) * fft_amps) / (np.sum(fft_amps) + 1e-6)
+        )
 
-        return pd.DataFrame([features])
+        return pd.DataFrame([features]), fft_amps, fft_freqs
 
-    except Exception as e:
-        print(f"Błąd podczas przetwarzania pliku {path.name}: {e}")
-        return None
+    except (ValueError, OSError, KeyError) as e:
+        print(f"Błąd w pliku {filepath.name}: {e}")
+        return None, None, None
 
-def create_full_dataframe(filepath: Path):
+
+def create_full_dataset_for_bearing(filepath: Path):
     """
-        Creates a complete DataFrame from a normal data (data without any anomalies):
-        - Passes a .mat file to 'load_data_from_file',
-        - Then concats received DataFrames to 'df' object,
-        - Returns complete DataFrame
+    Tworzy kompletny zestaw danych (tylko stany zdrowe: foldery 'K*', bez KA/KI/KB).
+    Lustro funkcji NASA / MaFaulDa.
+
+    Zwraca:
+        - dataframe_features  (zbiorcza tabela cech ze wszystkich plików),
+        - spectrogram_matrix  (macierz 2D amplitud FFT [liczba_częstotliwości, liczba_plików]),
+        - frequencies         (wektor osi częstotliwości w Hz).
     """
     if not isinstance(filepath, Path):
         raise TypeError("Parametr 'filepath' musi być obiektem typu pathlib.Path")
@@ -84,20 +125,43 @@ def create_full_dataframe(filepath: Path):
 
     filepath = Path(filepath)
 
-    healthy_folders = [file for file in sorted(filepath.iterdir()) if file.is_dir() and file.name.startswith('K') and not file.name.startswith(('KA', 'KI', 'KB'))]
-    df_list = []
+    # Foldery 'K*' (zdrowe), z pominięciem KA/KI/KB (uszkodzone)
+    healthy_folders = [
+        folder for folder in sorted(filepath.iterdir())
+        if folder.is_dir()
+        and folder.name.startswith('K')
+        and not folder.name.startswith(('KA', 'KI', 'KB'))
+    ]
+
+    list_dataframes = []
+    list_fft_amps = []
+    frequencies = None
 
     for folder in healthy_folders:
-        print(f"Processing {folder} folder...")
+        print(f"Processing {folder.name}...")
+        mat_files = sorted(f for f in folder.iterdir() if f.suffix == '.mat')
 
-        for file in sorted(folder.iterdir()):
-            if file.suffix != '.mat':
-                continue
-            df = process_single_file(file)
-            if df is not None:
-                df_list.append(df)
+        for file in mat_files:
+            try:
+                df_feat, amps, freqs = load_data_from_file(file)
 
-    if df_list:
-        return pd.concat(df_list, ignore_index=True)
-    else:
-        return None
+                if df_feat is not None:
+                    list_dataframes.append(df_feat)
+                    list_fft_amps.append(amps)
+                    if frequencies is None:
+                        frequencies = freqs
+
+            except Exception as e:
+                print(f"Coś poszło nie tak dla pliku {file.name}: {e}")
+
+    if list_dataframes:
+        # Spójność długości FFT
+        lengths = {len(a) for a in list_fft_amps}
+        if len(lengths) != 1:
+            raise ValueError(f"Niespójne długości FFT: {sorted(lengths)}")
+
+        dataframe_features = pd.concat(list_dataframes, ignore_index=True)
+        spectrogram_matrix = np.array(list_fft_amps).T
+        return dataframe_features, spectrogram_matrix, frequencies
+
+    return None, None, None
