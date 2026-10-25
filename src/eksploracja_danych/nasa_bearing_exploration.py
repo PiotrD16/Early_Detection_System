@@ -3,6 +3,7 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from pathlib import Path
 import sys
+import seaborn as sns
 
 SRC_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SRC_DIR))
@@ -75,5 +76,12 @@ ax3.set_title(f"Skośność - koniec")
 ax3.set_xlabel("Wartość współczynnika skośności")
 ax3.set_ylabel("Liczba próbek")
 
+plt.tight_layout()
+plt.show()
+
+# Macierz korelacji dla NASA Bearing Dataset:
+df_num_values = df.select_dtypes(include='number').corr()
+plt.figure(figsize=(10,6))
+sns.heatmap(df_num_values, annot=True, vmin=-1, vmax=1, cmap='Blues')
 plt.tight_layout()
 plt.show()
