@@ -3,7 +3,7 @@ import pandas as pd
 from scipy.fft import rfft, rfftfreq
 from scipy.io import loadmat
 from pathlib import Path
-from scipy.signal import get_window, detrend
+from scipy.signal import get_window, detrend, hilbert
 from scipy import stats
 
 Fs = 64_000
@@ -109,6 +109,19 @@ def load_data_from_file(filepath: Path):
         features["Freq_RMS"] = np.sqrt(
             np.sum((fft_freqs**2) * fft_amps) / (np.sum(fft_amps) + 1e-6)
         )
+
+        # Pasmo wysokoczęstotliwościowe (High-Frequency Band)
+        hf_band = (fft_freqs >= 4000) & (fft_freqs <= 20_000)
+
+        total_energy = np.sum(fft_amps ** 2)
+        features['HF_Energy'] = np.sum(fft_amps[hf_band] ** 2) / (total_energy + 1e-6)
+
+        # Obwiednia sygnału (tutaj dodaje jej kurtoze)
+        hilbert_signal = np.abs(hilbert(signal))
+        hilbert_ac = hilbert_signal - np.mean(hilbert_signal)
+
+        features['Hilbert_Kurtosis'] = stats.kurtosis(hilbert_ac, fisher=True).astype(float)
+        features['Hilbert_RMS'] = np.sqrt(np.mean(hilbert_ac ** 2))
 
         return features, fft_amps, fft_freqs
 

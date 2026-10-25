@@ -25,6 +25,9 @@ features = [
     ('Shape_Factor', 'Współczynnik kształtu'),
     ('Freq_Centroid', 'Centroid częstotliwości'),
     ('Freq_RMS', 'RMS częstotliwości'),
+    ('HF_Energy', 'Energia dla wysokich częstotliwości'),
+    ('Hilbert_Kurtosis', 'Kurtoza z trans. Hilberta'),
+    ('Hilbert_RMS', 'RMS z trans. Hilberta'),
 ]
 
 colors = {
@@ -36,7 +39,7 @@ colors = {
 
 order = ["Healthy", "Outer_Race", "Inner_Race", "Combined"]
 
-fig, axes = plt.subplots(nrows=3, ncols=3, figsize=(14, 8))
+fig, axes = plt.subplots(nrows=4, ncols=3, figsize=(14, 8))
 
 df_specific = df_full[(df_full['Rotation_Speed'] == 'N15')&(df_full['Torque'] == 'M07')&(df_full['Force'] == 'F10')]
 
@@ -56,7 +59,7 @@ plt.tight_layout()
 plt.show()
 
 # Wykres skrzypcowy
-fig, axes = plt.subplots(nrows=3, ncols=3, figsize=(14, 8))
+fig, axes = plt.subplots(nrows=4, ncols=3, figsize=(14, 8))
 for ax, (feature, label) in zip(axes.flatten(), features):
     sns.violinplot(data=df_specific, x='Fault_Type', y=feature, ax=ax, order=order, hue='Fault_Type', palette=colors)
     ax.set_title(f"Wykres skrzypcowy dla: {label}")
@@ -67,5 +70,12 @@ axes.flatten()[-1].axis('off')
 axes.flatten()[-2].axis('off')
 
 plt.suptitle("Porównanie cech dla zdrowych i uszkodzonych łożysk", fontsize=20)
+plt.tight_layout()
+plt.show()
+
+# Macierz korelacji dla sprawdzenia
+df_num_values = df_full.select_dtypes(include='number').corr()
+plt.figure(figsize=(12, 6))
+sns.heatmap(df_num_values, annot=True, square=True, vmin=-1, vmax=1, fmt='.2f')
 plt.tight_layout()
 plt.show()
