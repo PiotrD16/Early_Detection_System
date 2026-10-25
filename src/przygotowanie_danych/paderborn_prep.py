@@ -45,7 +45,6 @@ def load_data_from_file(filepath: Path):
         signal = extract_vibration_from_mat(filepath)
         parts = filepath.stem.split("_")
 
-        # Rozpoznawanie typu uszkodzenia na podstawie nazwy łożyska (np. K001, KA04, KI14)
         bearing_code = parts[3] if len(parts) > 3 else "Unknown"
 
         if bearing_code.startswith("K0"):
