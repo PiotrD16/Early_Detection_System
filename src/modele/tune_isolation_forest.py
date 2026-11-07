@@ -1,8 +1,9 @@
 import pandas as pd
 from sklearn.ensemble import IsolationForest
 from sklearn.model_selection import ParameterGrid
-from sklearn.metrics import f1_score, roc_auc_score, roc_curve
+from sklearn.metrics import f1_score, auc, roc_curve
 import numpy as np
+import matplotlib.pyplot as plt
 
 def tune_isolation_forest(X_train: pd.DataFrame, X_val: pd.DataFrame, y_val: pd.DataFrame):
 
@@ -37,6 +38,20 @@ def tune_isolation_forest(X_train: pd.DataFrame, X_val: pd.DataFrame, y_val: pd.
             best_params = params
             best_model = model
 
-    print(f"Najlepsze parametry i F1-score: {best_params}\n{best_score}")
+    print(f"Najlepsze parametry i F1-score: {best_params}\nF1-score: {best_score}")
 
-    return best_model, best_params
+    val_scores = -best_model.score_samples(X_val)
+    fpr, tpr, thresholds = roc_curve(y_val, val_scores)
+    roc_area = auc(fpr, tpr)
+
+    print(f"Pole pod krzywą ROC: {roc_area}")
+
+    # Wykres ROC:
+    plt.figure(figsize=(10, 10))
+
+    plt.plot(fpr, tpr, color='darkorange', lw=2)
+    plt.plot([0, 1], [0, 1], color='navy', lw=2, linestyle='--')
+
+    plt.show()
+
+    return best_model, best_params, best_score

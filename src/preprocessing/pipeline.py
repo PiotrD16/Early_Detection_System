@@ -5,7 +5,7 @@ import numpy as np
 
 def get_pipeline() -> Pipeline:
     """
-    Tworzy pipeline z obecnie dwoma procesami:
+    Tworzy preprocessing z obecnie dwoma procesami:
         a) uzupełnia brakujące wartości (NaN) wykorzystując medianę,
         b) skaluje dane używając StandardScaler (średnia/odchylenie_standardowe)
     """
