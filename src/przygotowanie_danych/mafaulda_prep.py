@@ -5,6 +5,9 @@ from scipy.fft import rfft, rfftfreq
 from scipy.signal import get_window, detrend
 from scipy import stats
 
+from preprocessing.pipeline import get_pipeline
+from train_test_split.crc32_splitter import split_train_test_by_id
+
 # All necessary filepaths
 BASE_DIR = Path(__file__).resolve().parent
 MAFAULDA_ROOT = BASE_DIR.parent.parent / "datasets" / "MaFaulDa" / "mafaulda"
@@ -170,3 +173,37 @@ def create_full_dataset_for_bearing(filepath: Path, target_col: str):
         return dataframe_features, fft_features_matrix, frequencies
 
     return None, None, None
+
+def get_mafaulda_data(filepath: Path = NORMAL_DIR, column_name: str = "Underhang_Axial", filepath_anomaly: Path = UNDERHANG_DIR):
+    if not filepath.exists() or not isinstance(filepath, Path):
+        raise ValueError("Ścieżka nie istnieje lub podano niepoprawny typ (oczekiwano Path)")
+    if column_name is None or column_name not in COLUMN_NAMES:
+        raise ValueError("Podano niepoprawną nazwę kolumny")
+    df_healthy, _, _ = create_full_dataset_for_bearing(filepath, column_name)
+    df_anomaly, _, _ = create_full_dataset_for_bearing(filepath_anomaly, column_name)
+
+    healthy_train, healthy_rest = split_train_test_by_id(df_healthy, test_ratio=0.30, column="Path_ID")
+    healthy_val, healthy_test = split_train_test_by_id(healthy_rest, test_ratio=0.50, column="Path_ID")
+    anomaly_val, anomaly_test = split_train_test_by_id(df_anomaly, test_ratio=0.70, column="Path_ID")
+
+    features = [
+        "Rotation_Frequency",
+        f"{column_name}_RMS",
+        f"{column_name}_Kurtosis",
+        f"{column_name}_Skewness",
+        f"{column_name}_Freq_Centroid",
+    ]
+
+    df_val = pd.concat([healthy_val, anomaly_val], ignore_index=True).reset_index(drop=True)
+    df_test = pd.concat([healthy_test, anomaly_test], ignore_index=True).reset_index(drop=True)
+    df_train = healthy_train.reset_index(drop=True)
+
+    pipeline = get_pipeline()
+    X_train = pipeline.fit_transform(df_train[features])
+    X_val = pipeline.transform(df_val[features])
+    X_test = pipeline.transform(df_test[features])
+
+    y_val = (df_val["Is_Normal"] == 0).astype(int).to_numpy()
+    y_test = (df_test["Is_Normal"] == 0).astype(int).to_numpy()
+
+    return X_train, X_val, X_test, y_val, y_test
