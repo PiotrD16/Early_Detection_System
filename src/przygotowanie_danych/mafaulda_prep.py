@@ -57,11 +57,13 @@ def load_data_from_file(filepath: Path, target_col: str):
         # Wydobycie czestotliwosci obrotu z nazwy pliku:
         try:
             rotation_freq = float(filepath.stem)
+            rel_path = str(filepath.relative_to(MAFAULDA_ROOT))
         except ValueError:
             rotation_freq = np.nan
+            rel_path = filepath.name
 
         features = {
-            "Filename": filepath.name,
+            "Path_ID": rel_path,
             "Rotation_Frequency": rotation_freq,
             "Is_Normal": is_normal
             }
