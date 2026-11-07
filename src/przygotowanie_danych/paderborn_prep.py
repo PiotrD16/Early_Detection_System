@@ -6,6 +6,9 @@ from pathlib import Path
 from scipy.signal import get_window, detrend, hilbert
 from scipy import stats
 
+from preprocessing.pipeline import get_pipeline
+from train_test_split.crc32_splitter import split_train_test_by_id
+
 Fs = 64_000
 
 # Path to the dataset:
@@ -195,3 +198,37 @@ def create_full_dataset_for_bearing(filepath: Path, mode: str = "all"):
         return dataframe_features, fft_feature_matrix, frequencies
 
     return None, None, None
+
+def get_paderborn_data(filepath: Path = PADERBORN_ROOT):
+    if filepath is None or not filepath.exists():
+        raise ValueError(f"Nie można odnaleźć pliku: {filepath}")
+
+    features = [
+        "RMS",
+        "Kurtosis",
+        "Skewness",
+        "Freq_Centroid",
+        "HF_Energy",
+        "Hilbert_Kurtosis"
+    ]
+
+    df_healthy, _, _ = create_full_dataset_for_bearing(filepath, mode='healthy')
+    df_damaged, _, _ = create_full_dataset_for_bearing(filepath, mode='damaged')
+
+    healthy_train, healthy_rest = split_train_test_by_id(df_healthy, 0.3, column='Bearing_Code')
+    healthy_val, healthy_test = split_train_test_by_id(healthy_rest, 0.5, column='Bearing_Code')
+    damaged_val, damaged_test = split_train_test_by_id(df_damaged, 0.7, column='Bearing_Code')
+
+    df_train = healthy_train.reset_index(drop=True)
+    df_val = pd.concat([healthy_val, damaged_val], ignore_index=True).reset_index(drop=True)
+    df_test = pd.concat([healthy_test, damaged_test], ignore_index=True).reset_index(drop=True)
+
+    y_val = (df_val["Is_Normal"] == 0).astype(int).to_numpy()
+    y_test = (df_test["Is_Normal"] == 0).astype(int).to_numpy()
+
+    pipeline = get_pipeline()
+    X_train = pipeline.fit_transform(df_train[features])
+    X_val = pipeline.transform(df_val[features])
+    X_test = pipeline.transform(df_test[features])
+
+    return X_train, X_val, X_test, y_val, y_test
