@@ -215,13 +215,20 @@ def get_paderborn_data(filepath: Path = PADERBORN_ROOT):
     df_healthy, _, _ = create_full_dataset_for_bearing(filepath, mode='healthy')
     df_damaged, _, _ = create_full_dataset_for_bearing(filepath, mode='damaged')
 
-    healthy_train, healthy_rest = split_train_test_by_id(df_healthy, 0.3, column='Bearing_Code')
-    healthy_val, healthy_test = split_train_test_by_id(healthy_rest, 0.5, column='Bearing_Code')
-    damaged_val, damaged_test = split_train_test_by_id(df_damaged, 0.7, column='Bearing_Code')
+    df_healthy_shuffled = df_healthy.sample(frac=1, random_state=42).reset_index(drop=True)
 
-    df_train = healthy_train.reset_index(drop=True)
-    df_val = pd.concat([healthy_val, damaged_val], ignore_index=True).reset_index(drop=True)
-    df_test = pd.concat([healthy_test, damaged_test], ignore_index=True).reset_index(drop=True)
+    n_healthy = len(df_healthy_shuffled)
+    n_train = int(n_healthy * 0.7)
+    n_val = int(n_healthy * 0.15)
+
+    df_train = df_healthy_shuffled[:n_train]
+    df_val = df_healthy_shuffled[n_train:n_train+n_val]
+    df_test = df_healthy_shuffled[n_train+n_val:]
+
+    damaged_val, damaged_test = split_train_test_by_id(df_damaged, 0.7, "Filename")
+
+    df_val = pd.concat([df_val, damaged_val], ignore_index=True).reset_index(drop=True)
+    df_test = pd.concat([df_test, damaged_test], ignore_index=True).reset_index(drop=True)
 
     y_val = (df_val["Is_Normal"] == 0).astype(int).to_numpy()
     y_test = (df_test["Is_Normal"] == 0).astype(int).to_numpy()

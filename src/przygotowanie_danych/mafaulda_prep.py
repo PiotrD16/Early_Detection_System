@@ -179,12 +179,9 @@ def get_mafaulda_data(filepath: Path = NORMAL_DIR, column_name: str = "Underhang
         raise ValueError("Ścieżka nie istnieje lub podano niepoprawny typ (oczekiwano Path)")
     if column_name is None or column_name not in COLUMN_NAMES:
         raise ValueError("Podano niepoprawną nazwę kolumny")
+
     df_healthy, _, _ = create_full_dataset_for_bearing(filepath, column_name)
     df_anomaly, _, _ = create_full_dataset_for_bearing(filepath_anomaly, column_name)
-
-    healthy_train, healthy_rest = split_train_test_by_id(df_healthy, test_ratio=0.30, column="Path_ID")
-    healthy_val, healthy_test = split_train_test_by_id(healthy_rest, test_ratio=0.50, column="Path_ID")
-    anomaly_val, anomaly_test = split_train_test_by_id(df_anomaly, test_ratio=0.70, column="Path_ID")
 
     features = [
         "Rotation_Frequency",
@@ -194,9 +191,20 @@ def get_mafaulda_data(filepath: Path = NORMAL_DIR, column_name: str = "Underhang
         f"{column_name}_Freq_Centroid",
     ]
 
-    df_val = pd.concat([healthy_val, anomaly_val], ignore_index=True).reset_index(drop=True)
-    df_test = pd.concat([healthy_test, anomaly_test], ignore_index=True).reset_index(drop=True)
-    df_train = healthy_train.reset_index(drop=True)
+    df_healthy_shuffled = df_healthy.sample(frac=1, random_state=42).reset_index(drop=True)
+
+    n_healthy = len(df_healthy_shuffled)
+    n_train = int(n_healthy * 0.7)
+    n_val = int(n_healthy * 0.15)
+
+    df_train = df_healthy_shuffled[:n_train]
+    df_val = df_healthy_shuffled[n_train:n_train+n_val]
+    df_test = df_healthy_shuffled[n_train+n_val:]
+
+    anomaly_val, anomaly_test = split_train_test_by_id(df_anomaly,0.7 , column="Path_ID")
+
+    df_val = pd.concat([df_val, anomaly_val], ignore_index=True).reset_index(drop=True)
+    df_test = pd.concat([df_test, anomaly_test], ignore_index=True).reset_index(drop=True)
 
     pipeline = get_pipeline()
     X_train = pipeline.fit_transform(df_train[features])
