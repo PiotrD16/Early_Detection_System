@@ -1,16 +1,7 @@
-import numpy as np
-import pandas as pd
-
-from train_test_split import nasa_split
-from przygotowanie_danych import nasa_bearing_prep
-from preprocessing.pipeline import get_pipeline
-from modele.tune_isolation_forest import tune_isolation_forest
-from modele.isolation_forest import isolation_forest
 from przygotowanie_danych.nasa_bearing_prep import PATHDIR_TEST2, get_nasa_data
 from przygotowanie_danych.mafaulda_prep import get_mafaulda_data
 from przygotowanie_danych.paderborn_prep import get_paderborn_data
-
-MODEL_NAME = "IsolationForest"
+from modele.tune_ocsvm import tune_oneclass_svm
 
 def main(dataset: str):
 
@@ -28,10 +19,11 @@ def main(dataset: str):
     else:
         raise ValueError(f"Nieznany dataset: {dataset}. Wybierz NASA, MAFAULDA lub PADERBORN.")
 
-    best_model, best_params, best_score = tune_isolation_forest(X_train, X_val, y_val)
+    best_model, best_params, best_score = tune_oneclass_svm(X_train, X_val, y_val)
 
 
 if __name__ == "__main__":
-    dataset = "PADERBORN"
-    main(dataset)
+    datasets = ["NASA", "MAFAULDA", "PADERBORN"]
+    for i in datasets:
+        main(i)
 
