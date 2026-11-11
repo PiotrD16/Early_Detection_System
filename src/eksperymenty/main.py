@@ -1,7 +1,8 @@
-from przygotowanie_danych.nasa_bearing_prep import PATHDIR_TEST2, get_nasa_data
+from modele.tune.tune_mlp_autoencoder import tune_mlp_autoencoder
+from przygotowanie_danych.nasa_bearing_prep import get_nasa_data
 from przygotowanie_danych.mafaulda_prep import get_mafaulda_data
 from przygotowanie_danych.paderborn_prep import get_paderborn_data
-from modele.tune_ocsvm import tune_oneclass_svm
+from modele.tune.tune_ocsvm import tune_oneclass_svm
 
 def main(dataset: str):
 
@@ -19,8 +20,8 @@ def main(dataset: str):
     else:
         raise ValueError(f"Nieznany dataset: {dataset}. Wybierz NASA, MAFAULDA lub PADERBORN.")
 
-    best_model, best_params, best_score = tune_oneclass_svm(X_train, X_val, y_val)
-
+    #best_model, best_params, best_score = tune_oneclass_svm(X_train, X_val, y_val)
+    best_params, best_score = tune_mlp_autoencoder(X_train, X_val, y_val)
 
 if __name__ == "__main__":
     datasets = ["NASA", "MAFAULDA", "PADERBORN"]

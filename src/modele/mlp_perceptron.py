@@ -5,15 +5,15 @@ device = "cuda" if torch.cuda.is_available() else "cpu"
 
 class MLP_Architecture(nn.Module):
 
-    def __init__(self, features_in: int, latent: int = 3, hidden: int = 16):
+    def __init__(self, n_features_in, latent: int = 3, hidden: int = 16):
         super().__init__()
 
-        self.features_in = features_in
+        self.n_features_in = n_features_in
         self.latent = latent
         self.hidden = hidden
 
         self.encode = nn.Sequential(
-            nn.Linear(self.features_in, self.hidden),
+            nn.Linear(self.n_features_in, self.hidden),
             nn.BatchNorm1d(self.hidden),
             nn.GELU(),
             nn.Linear(self.hidden, self.latent),
@@ -25,7 +25,7 @@ class MLP_Architecture(nn.Module):
             nn.Linear(self.latent, self.hidden),
             nn.BatchNorm1d(self.hidden),
             nn.GELU(),
-            nn.Linear(self.hidden, self.features_in),
+            nn.Linear(self.hidden, self.n_features_in),
         )
 
     def compute_mse_loss(self, x: torch.Tensor):
