@@ -11,12 +11,13 @@ def objective(trial: optuna.trial.Trial, X_train: torch.Tensor, X_val: torch.Ten
     hidden = trial.suggest_categorical("hidden", [4, 8, 16, 32, 64])
     weight_decay = trial.suggest_float("weight_decay", 1e-5, 0.1, log=True)
     batch_size = trial.suggest_categorical("batch_size", [4, 8, 16, 32, 64])
+    kernel_size = trial.suggest_categorical("kernel_size", [3, 5, 7, 9])
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     X_train = torch.tensor(X_train, dtype=torch.float32).unsqueeze(1).to(device)
 
-    model = CNN_1D(hidden=hidden).to(device)
+    model = CNN_1D(hidden=hidden, kernel_size=kernel_size).to(device)
     optimizer = torch.optim.AdamW(params=model.parameters(), lr=learning_rate, weight_decay=weight_decay)
     loss_fn = torch.nn.MSELoss()
 
@@ -49,7 +50,7 @@ def objective(trial: optuna.trial.Trial, X_train: torch.Tensor, X_val: torch.Ten
         X_val = torch.tensor(X_val, dtype=torch.float32).unsqueeze(1).to(device)
         preds = model(X_val).to(device)
 
-        loss = torch.mean((X_val - preds) ** 2, dim=(1, 2)).cpu().numpy()
+        loss = torch.mean((X_val - preds) ** 2, dim=2).cpu().numpy()
         auc = roc_auc_score(y_val, loss)
     return auc
 

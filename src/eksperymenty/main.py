@@ -1,6 +1,7 @@
 from modele.tune.tune_1d_cnn import tune_cnn_autoencoder
 from modele.tune.tune_mlp_autoencoder import tune_mlp_autoencoder
 from modele.tune.tune_ocsvm import tune_oneclass_svm
+from preprocessing import pipeline
 from przygotowanie_danych.mafaulda_prep import get_mafaulda_data
 from przygotowanie_danych.nasa_bearing_prep import get_nasa_data
 from przygotowanie_danych.paderborn_prep import get_paderborn_data
@@ -29,6 +30,10 @@ def main(dataset: str):
         )
     else:
         raise ValueError(f"Nieznany dataset: {dataset}")
+
+    pipe = pipeline.get_pipeline()
+    X_train = pipe.fit_transform(X_train)
+    X_val = pipe.transform(X_val)
 
     if MODEL_TYPE == "CNN":
         best_params, best_score = tune_cnn_autoencoder(

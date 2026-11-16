@@ -206,8 +206,8 @@ def get_mafaulda_data(filepath: Path = NORMAL_DIR,column_name: str = "Underhang_
     if use_fft:
         # Wyciągamy widma odpowiadające wybranym indeksom
         # Pamiętamy o ucięciu do pierwszych 1024 prążków
-        fft_healthy_sub = fft_healthy[:, :1024].astype(np.float32)
-        fft_anomaly_sub = fft_anomaly[:, :1024].astype(np.float32)
+        fft_healthy_sub = np.log1p(fft_healthy[:, :1024].astype(np.float32))
+        fft_anomaly_sub = np.log1p(fft_anomaly[:, :1024].astype(np.float32))
 
         # Skalowanie widm na podstawie stanu zdrowego (train)
         max_val = (np.max(fft_healthy_sub[df_healthy_shuffled.index[:n_train]])+ 1e-6)

@@ -9,17 +9,27 @@ class CNN_1D(nn.Module):
         a) n_features_in: number of input features (it should be 1)
         b) hidden: number of neurons in a hidden layer
     """
-    def __init__(self, n_features_in: int = 1, hidden:int = 16):
+    def __init__(self, n_features_in: int = 1, hidden:int = 16, kernel_size: int = 3):
         super(CNN_1D, self).__init__()
 
         self.encode = nn.Sequential(
-            nn.Conv1d(in_channels=n_features_in, out_channels=hidden, kernel_size=5, padding=2, stride=1),
+            nn.Conv1d(in_channels=n_features_in, out_channels=hidden, kernel_size=kernel_size, padding=kernel_size//2),
             nn.BatchNorm1d(num_features=hidden),
-            nn.GELU()
+            nn.GELU(),
+            nn.MaxPool1d(kernel_size=2, stride=2),
+            nn.Conv1d(in_channels=hidden, out_channels=hidden*2, kernel_size=kernel_size+2, padding=(kernel_size+2)//2),
+            nn.BatchNorm1d(num_features=hidden*2),
+            nn.GELU(),
+            nn.MaxPool1d(kernel_size=4, stride=4),
         )
 
         self.decode = nn.Sequential(
-            nn.Conv1d(in_channels=hidden, out_channels=n_features_in, kernel_size=5, padding=2, stride=1)
+            nn.Upsample(scale_factor=4, mode='linear'),
+            nn.Conv1d(in_channels=hidden*2, out_channels=hidden, kernel_size=kernel_size+2, padding=(kernel_size+2)//2),
+            nn.BatchNorm1d(num_features=hidden),
+            nn.GELU(),
+            nn.Upsample(scale_factor=2, mode='linear'),
+            nn.Conv1d(in_channels=hidden, out_channels=n_features_in, kernel_size=kernel_size, padding=kernel_size//2),
         )
 
         self.apply(self._init_weights)

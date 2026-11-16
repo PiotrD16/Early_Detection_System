@@ -202,46 +202,72 @@ def create_full_dataset_for_bearing(filepath: Path, mode: str = "all"):
 def get_paderborn_data(filepath: Path = PADERBORN_ROOT, use_fft: bool = False):
     """Pobiera, dzieli i przygotowuje dane dla Paderborn University.
 
-    use_fft=False -> zwraca cechy tabelaryczne (StandardScaler)
+    use_fft=False -> zwraca wyselekcjonowane cechy tabelaryczne (StandardScaler)
     use_fft=True  -> zwraca widmo FFT obcięte do 1024 prążków (dla 1D-CNN)
+
+    Podział Cross-Bearing (żelazna gwarancja obecności obu klas w Val i Test):
+      - Train: K001, K002, K004, K005 (tylko zdrowe)
+      - Val:   K003 (zdrowe) + 30% uszkodzeń
+      - Test:  K006 (zdrowe) + 70% uszkodzeń
     """
     if filepath is None or not filepath.exists():
-        raise ValueError(f"Nie można odnaleźć pliku: {filepath}")
+        raise ValueError(f"Nie można odnaleźć pliku pod ścieżką: {filepath}")
 
-    # Wczytujemy zdrowe i uszkodzone
-    df_healthy, fft_healthy, _ = create_full_dataset_for_bearing(filepath, mode="healthy")
-    df_damaged, fft_damaged, _ = create_full_dataset_for_bearing(filepath, mode="damaged")
+    df_healthy, fft_healthy, _ = create_full_dataset_for_bearing(
+        filepath, mode="healthy"
+    )
+    df_damaged, fft_damaged, _ = create_full_dataset_for_bearing(
+        filepath, mode="damaged"
+    )
 
-    # 1. Podział Cross-Bearing przez crc32
-    healthy_train, healthy_rest = split_train_test_by_id(df_healthy, test_ratio=0.30, column="Bearing_Code")
-    healthy_val, healthy_test = split_train_test_by_id(healthy_rest, test_ratio=0.50, column="Bearing_Code")
-    damaged_val, damaged_test = split_train_test_by_id(df_damaged, test_ratio=0.70, column="Bearing_Code")
+    train_bearings = ["K001", "K002", "K004", "K005"]
+    val_bearings = ["K003"]
+    test_bearings = ["K006"]
+
+    mask_train = df_healthy["Bearing_Code"].isin(train_bearings)
+    mask_val = df_healthy["Bearing_Code"].isin(val_bearings)
+    mask_test = df_healthy["Bearing_Code"].isin(test_bearings)
+
+    healthy_train = df_healthy[mask_train]
+    healthy_val = df_healthy[mask_val]
+    healthy_test = df_healthy[mask_test]
+
+    damaged_val, damaged_test = split_train_test_by_id(
+        df_damaged, test_ratio=0.70, column="Bearing_Code"
+    )
 
     df_train = healthy_train.reset_index(drop=True)
-    df_val = pd.concat([healthy_val, damaged_val], ignore_index=True).reset_index(drop=True)
-    df_test = pd.concat([healthy_test, damaged_test], ignore_index=True).reset_index(drop=True)
+    df_val = (
+        pd.concat([healthy_val, damaged_val], ignore_index=True)
+        .sample(frac=1, random_state=42)
+        .reset_index(drop=True)
+    )
+    df_test = (
+        pd.concat([healthy_test, damaged_test], ignore_index=True)
+        .sample(frac=1, random_state=42)
+        .reset_index(drop=True)
+    )
 
     y_val = (df_val["Is_Normal"] == 0).astype(int)
     y_test = (df_test["Is_Normal"] == 0).astype(int)
 
     if use_fft:
-        # Obcinamy widma do pierwszych 1024 prążków
-        fft_healthy_sub = fft_healthy[:, :1024].astype(np.float32)
-        fft_damaged_sub = fft_damaged[:, :1024].astype(np.float32)
 
-        # Skalowanie na podstawie stanu zdrowego (train)
-        max_val = np.max(fft_healthy_sub[healthy_train.index]) + 1e-6
-        fft_healthy_sub /= max_val
-        fft_damaged_sub /= max_val
+        fft_h_sub = fft_healthy[:, :1024].astype(np.float32)
+        fft_d_sub = fft_damaged[:, :1024].astype(np.float32)
 
-        X_train = fft_healthy_sub[healthy_train.index]
+        max_val = np.max(fft_h_sub[healthy_train.index]) + 1e-6
+        fft_h_sub /= max_val
+        fft_d_sub /= max_val
 
-        val_h = fft_healthy_sub[healthy_val.index]
-        val_d = fft_damaged_sub[damaged_val.index]
+        X_train = fft_h_sub[healthy_train.index]
+
+        val_h = fft_h_sub[healthy_val.index]
+        val_d = fft_d_sub[damaged_val.index]
         X_val = np.vstack([val_h, val_d])
 
-        test_h = fft_healthy_sub[healthy_test.index]
-        test_d = fft_damaged_sub[damaged_test.index]
+        test_h = fft_h_sub[healthy_test.index]
+        test_d = fft_d_sub[damaged_test.index]
         X_test = np.vstack([test_h, test_d])
 
     else:
