@@ -134,41 +134,57 @@ def create_full_dataset_for_bearing(filepath: Path, no_test: int, target_col: st
     else: 
         return None, None, None
 
-def get_nasa_data(no_test: int, filepath: Path = PATHDIR_TEST2, bearing: str = "B1"):
+def get_nasa_data(no_test: int = 2,bearing: str = "B1",filepath: Path = PATHDIR_TEST2,use_fft: bool = False,):
+    """Pobiera, dzieli i przygotowuje dane dla NASA Bearing.
+
+    use_fft=False -> zwraca cechy tabelaryczne (StandardScaler)
+    use_fft=True  -> zwraca widmo FFT obcięte do 1024 prążków (dla 1D-CNN)
     """
-    Zwraca pełny zestaw danych dla zestawu NASA Bearing Dataset:
-    Przyjmuje:
-        - no_test,
-        - target_col,
-        - filepath (Ścieżka do folderu z danymi),
-    Zwraca:
-        - X_Train, X_Val, X_Test, Y_Val, Y_Test
-    """
-    if no_test not in (1, 2, 3, 4) or not isinstance(no_test, int):
-        raise ValueError("no_test should be an intiger (1, 2, 3 or 4)")
-    if filepath is None:
-        raise ValueError("Filepath was not provided")
-    if bearing is None or bearing not in ["B1", "B2", "B3", "B4", "B5"]:
-        raise ValueError("bearing should be B1, B2, B3, B4 or B5")
+    if no_test not in (1, 2, 3):
+        raise ValueError("no_test musi być liczbą 1, 2 lub 3")
+    if bearing not in ["B1", "B2", "B3", "B4"]:
+        raise ValueError("bearing musi być jednym z: B1, B2, B3, B4")
 
-    dataframe, _, _ = create_full_dataset_for_bearing(filepath, no_test, bearing)
-    df_sorted = dataframe.sort_values(by="Timestamp", ascending=True).reset_index(drop=True)
+    # Wczytanie tabeli i macierzy FFT
+    dataframe, waterfall_matrix, freqs = create_full_dataset_for_bearing(filepath, no_test, bearing)
+    df_sorted = dataframe.sort_values(by="Timestamp").reset_index(drop=True)
 
-    features = [
-        f"{bearing}_RMS",
-        f"{bearing}_Kurtosis",
-        f"{bearing}_Skewness",
-        f"{bearing}_Freq_Centroid",
-    ]
+    # Indeksy podziału chronologicznego
+    idx_train = 350
+    idx_val = 600
 
-    x_train, x_val, x_test = df_sorted.iloc[0:350].copy(), df_sorted.iloc[350:600].copy(), df_sorted.iloc[600:].copy()
+    y_val = (df_sorted.iloc[idx_train:idx_val].index >= 530).astype(int)
+    y_test = (df_sorted.iloc[idx_val:].index >= 530).astype(int)
 
-    y_val = (x_val.index >= 530).astype(int)
-    y_test = (x_test.index >= 530).astype(int)
+    if use_fft:
+        # Macierz FFT: ułożenie [liczba_plików, liczba_częstotliwości]
+        # Jeśli waterfall_matrix ma kształt [freqs, pliki], transponujemy .T
+        if waterfall_matrix.shape[0] > waterfall_matrix.shape[1]:
+            fft_data = waterfall_matrix.T
+        else:
+            fft_data = waterfall_matrix
 
-    pipe = get_pipeline()
-    X_train = pipe.fit_transform(x_train[features])
-    X_test = pipe.transform(x_test[features])
-    X_val = pipe.transform(x_val[features])
+        # Obcinamy do pierwszych 1024 prążków widma (tam jest kluczowa fizyka drgań)
+        fft_subset = fft_data[:, :1024].astype(np.float32)
+
+        # Normalizacja widma do zakresu [0, 1] na podstawie stanu zdrowego (train)
+        max_val = np.max(fft_subset[:idx_train]) + 1e-6
+        fft_norm = fft_subset / max_val
+
+        X_train = fft_norm[0:idx_train]
+        X_val = fft_norm[idx_train:idx_val]
+        X_test = fft_norm[idx_val:]
+
+    else:
+        features = [
+            f"{bearing}_RMS",
+            f"{bearing}_Kurtosis",
+            f"{bearing}_Skewness",
+            f"{bearing}_Freq_Centroid",
+        ]
+        pipe = get_pipeline()
+        X_train = pipe.fit_transform(df_sorted.iloc[0:idx_train][features])
+        X_val = pipe.transform(df_sorted.iloc[idx_train:idx_val][features])
+        X_test = pipe.transform(df_sorted.iloc[idx_val:][features])
 
     return X_train, X_val, X_test, y_val, y_test

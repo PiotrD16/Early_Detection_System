@@ -28,9 +28,17 @@ class MLP_Architecture(nn.Module):
             nn.Linear(self.hidden, self.n_features_in),
         )
 
+        self.apply(self._init_weights)
+
+    def _init_weights(self, module):
+        if isinstance(module, nn.Linear):
+            torch.nn.init.kaiming_uniform_(module.weight)
+            if module.bias is not None:
+                nn.init.zeros_(module.bias)
+
     def compute_mse_loss(self, x: torch.Tensor):
         predictions = self.forward(x)
-        return torch.mean((predictions - x) ** 2)
+        return torch.mean((predictions - x) ** 2, dim=(1, 2))
 
     def forward(self, x: torch.Tensor):
         x = self.encode(x)

@@ -199,43 +199,63 @@ def create_full_dataset_for_bearing(filepath: Path, mode: str = "all"):
 
     return None, None, None
 
-def get_paderborn_data(filepath: Path = PADERBORN_ROOT):
+def get_paderborn_data(filepath: Path = PADERBORN_ROOT, use_fft: bool = False):
+    """Pobiera, dzieli i przygotowuje dane dla Paderborn University.
+
+    use_fft=False -> zwraca cechy tabelaryczne (StandardScaler)
+    use_fft=True  -> zwraca widmo FFT obcięte do 1024 prążków (dla 1D-CNN)
+    """
     if filepath is None or not filepath.exists():
         raise ValueError(f"Nie można odnaleźć pliku: {filepath}")
 
-    features = [
-        "RMS",
-        "Kurtosis",
-        "Skewness",
-        "Freq_Centroid",
-        "HF_Energy",
-        "Hilbert_Kurtosis"
-    ]
+    # Wczytujemy zdrowe i uszkodzone
+    df_healthy, fft_healthy, _ = create_full_dataset_for_bearing(filepath, mode="healthy")
+    df_damaged, fft_damaged, _ = create_full_dataset_for_bearing(filepath, mode="damaged")
 
-    df_healthy, _, _ = create_full_dataset_for_bearing(filepath, mode='healthy')
-    df_damaged, _, _ = create_full_dataset_for_bearing(filepath, mode='damaged')
+    # 1. Podział Cross-Bearing przez crc32
+    healthy_train, healthy_rest = split_train_test_by_id(df_healthy, test_ratio=0.30, column="Bearing_Code")
+    healthy_val, healthy_test = split_train_test_by_id(healthy_rest, test_ratio=0.50, column="Bearing_Code")
+    damaged_val, damaged_test = split_train_test_by_id(df_damaged, test_ratio=0.70, column="Bearing_Code")
 
-    df_healthy_shuffled = df_healthy.sample(frac=1, random_state=42).reset_index(drop=True)
+    df_train = healthy_train.reset_index(drop=True)
+    df_val = pd.concat([healthy_val, damaged_val], ignore_index=True).reset_index(drop=True)
+    df_test = pd.concat([healthy_test, damaged_test], ignore_index=True).reset_index(drop=True)
 
-    n_healthy = len(df_healthy_shuffled)
-    n_train = int(n_healthy * 0.7)
-    n_val = int(n_healthy * 0.15)
+    y_val = (df_val["Is_Normal"] == 0).astype(int)
+    y_test = (df_test["Is_Normal"] == 0).astype(int)
 
-    df_train = df_healthy_shuffled[:n_train]
-    df_val = df_healthy_shuffled[n_train:n_train+n_val]
-    df_test = df_healthy_shuffled[n_train+n_val:]
+    if use_fft:
+        # Obcinamy widma do pierwszych 1024 prążków
+        fft_healthy_sub = fft_healthy[:, :1024].astype(np.float32)
+        fft_damaged_sub = fft_damaged[:, :1024].astype(np.float32)
 
-    damaged_val, damaged_test = split_train_test_by_id(df_damaged, 0.7, "Filename")
+        # Skalowanie na podstawie stanu zdrowego (train)
+        max_val = np.max(fft_healthy_sub[healthy_train.index]) + 1e-6
+        fft_healthy_sub /= max_val
+        fft_damaged_sub /= max_val
 
-    df_val = pd.concat([df_val, damaged_val], ignore_index=True).reset_index(drop=True)
-    df_test = pd.concat([df_test, damaged_test], ignore_index=True).reset_index(drop=True)
+        X_train = fft_healthy_sub[healthy_train.index]
 
-    y_val = (df_val["Is_Normal"] == 0).astype(int).to_numpy()
-    y_test = (df_test["Is_Normal"] == 0).astype(int).to_numpy()
+        val_h = fft_healthy_sub[healthy_val.index]
+        val_d = fft_damaged_sub[damaged_val.index]
+        X_val = np.vstack([val_h, val_d])
 
-    pipeline = get_pipeline()
-    X_train = pipeline.fit_transform(df_train[features])
-    X_val = pipeline.transform(df_val[features])
-    X_test = pipeline.transform(df_test[features])
+        test_h = fft_healthy_sub[healthy_test.index]
+        test_d = fft_damaged_sub[damaged_test.index]
+        X_test = np.vstack([test_h, test_d])
+
+    else:
+        features = [
+            "RMS",
+            "Kurtosis",
+            "Skewness",
+            "Freq_Centroid",
+            "HF_Energy",
+            "Hilbert_Kurtosis",
+        ]
+        pipeline = get_pipeline()
+        X_train = pipeline.fit_transform(df_train[features])
+        X_val = pipeline.transform(df_val[features])
+        X_test = pipeline.transform(df_test[features])
 
     return X_train, X_val, X_test, y_val, y_test

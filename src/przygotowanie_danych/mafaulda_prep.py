@@ -174,44 +174,68 @@ def create_full_dataset_for_bearing(filepath: Path, target_col: str):
 
     return None, None, None
 
-def get_mafaulda_data(filepath: Path = NORMAL_DIR, column_name: str = "Underhang_Axial", filepath_anomaly: Path = UNDERHANG_DIR):
-    if not filepath.exists() or not isinstance(filepath, Path):
-        raise ValueError("Ścieżka nie istnieje lub podano niepoprawny typ (oczekiwano Path)")
-    if column_name is None or column_name not in COLUMN_NAMES:
-        raise ValueError("Podano niepoprawną nazwę kolumny")
+def get_mafaulda_data(filepath: Path = NORMAL_DIR,column_name: str = "Underhang_Axial",filepath_anomaly: Path = UNDERHANG_DIR,use_fft: bool = False):
+    """Pobiera, dzieli i przygotowuje dane dla MAFAULDA.
 
-    df_healthy, _, _ = create_full_dataset_for_bearing(filepath, column_name)
-    df_anomaly, _, _ = create_full_dataset_for_bearing(filepath_anomaly, column_name)
+    use_fft=False -> zwraca cechy tabelaryczne (StandardScaler)
+    use_fft=True  -> zwraca widmo FFT obcięte do 1024 prążków (dla 1D-CNN)
+    """
+    df_healthy, fft_healthy, _ = create_full_dataset_for_bearing(filepath, column_name)
+    df_anomaly, fft_anomaly, _ = create_full_dataset_for_bearing(filepath_anomaly, column_name)
 
-    features = [
-        "Rotation_Frequency",
-        f"{column_name}_RMS",
-        f"{column_name}_Kurtosis",
-        f"{column_name}_Skewness",
-        f"{column_name}_Freq_Centroid",
-    ]
-
+    # 1. Podział indeksowy stanu zdrowego (49 plików)
     df_healthy_shuffled = df_healthy.sample(frac=1, random_state=42).reset_index(drop=True)
-
     n_healthy = len(df_healthy_shuffled)
-    n_train = int(n_healthy * 0.7)
+    n_train = int(n_healthy * 0.70)
     n_val = int(n_healthy * 0.15)
 
-    df_train = df_healthy_shuffled[:n_train]
-    df_val = df_healthy_shuffled[n_train:n_train+n_val]
-    df_test = df_healthy_shuffled[n_train+n_val:]
+    healthy_train = df_healthy_shuffled.iloc[:n_train]
+    healthy_val = df_healthy_shuffled.iloc[n_train : n_train + n_val]
+    healthy_test = df_healthy_shuffled.iloc[n_train + n_val :]
 
-    anomaly_val, anomaly_test = split_train_test_by_id(df_anomaly,0.7 , column="Path_ID")
+    # 2. Usterki dzielimy przez crc32 (30% do val, 70% do test)
+    anomaly_val, anomaly_test = split_train_test_by_id(df_anomaly, test_ratio=0.70, column="Path_ID")
 
-    df_val = pd.concat([df_val, anomaly_val], ignore_index=True).reset_index(drop=True)
-    df_test = pd.concat([df_test, anomaly_test], ignore_index=True).reset_index(drop=True)
+    df_val = pd.concat([healthy_val, anomaly_val], ignore_index=True).sample(frac=1, random_state=42)
+    df_test = pd.concat([healthy_test, anomaly_test], ignore_index=True).sample(frac=1, random_state=42)
+    df_train = healthy_train.reset_index(drop=True)
 
-    pipeline = get_pipeline()
-    X_train = pipeline.fit_transform(df_train[features])
-    X_val = pipeline.transform(df_val[features])
-    X_test = pipeline.transform(df_test[features])
+    y_val = (df_val["Is_Normal"] == 0).astype(int)
+    y_test = (df_test["Is_Normal"] == 0).astype(int)
 
-    y_val = (df_val["Is_Normal"] == 0).astype(int).to_numpy()
-    y_test = (df_test["Is_Normal"] == 0).astype(int).to_numpy()
+    if use_fft:
+        # Wyciągamy widma odpowiadające wybranym indeksom
+        # Pamiętamy o ucięciu do pierwszych 1024 prążków
+        fft_healthy_sub = fft_healthy[:, :1024].astype(np.float32)
+        fft_anomaly_sub = fft_anomaly[:, :1024].astype(np.float32)
+
+        # Skalowanie widm na podstawie stanu zdrowego (train)
+        max_val = (np.max(fft_healthy_sub[df_healthy_shuffled.index[:n_train]])+ 1e-6)
+        fft_healthy_sub /= max_val
+        fft_anomaly_sub /= max_val
+
+        X_train = fft_healthy_sub[df_healthy_shuffled.index[:n_train]]
+
+        # Składamy walidację i test
+        val_healthy_fft = fft_healthy_sub[df_healthy_shuffled.index[n_train : n_train + n_val]]
+        val_anom_fft = fft_anomaly_sub[anomaly_val.index]
+        X_val = np.vstack([val_healthy_fft, val_anom_fft])
+
+        test_healthy_fft = fft_healthy_sub[df_healthy_shuffled.index[n_train + n_val :]]
+        test_anom_fft = fft_anomaly_sub[anomaly_test.index]
+        X_test = np.vstack([test_healthy_fft, test_anom_fft])
+
+    else:
+        features = [
+            "Rotation_Frequency",
+            f"{column_name}_RMS",
+            f"{column_name}_Kurtosis",
+            f"{column_name}_Skewness",
+            f"{column_name}_Freq_Centroid",
+        ]
+        pipeline = get_pipeline()
+        X_train = pipeline.fit_transform(df_train[features])
+        X_val = pipeline.transform(df_val[features])
+        X_test = pipeline.transform(df_test[features])
 
     return X_train, X_val, X_test, y_val, y_test
