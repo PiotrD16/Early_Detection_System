@@ -188,3 +188,88 @@ def get_nasa_data(no_test: int = 2,bearing: str = "B1",filepath: Path = PATHDIR_
         X_test = pipe.transform(df_sorted.iloc[idx_val:][features])
 
     return X_train, X_val, X_test, y_val, y_test
+
+from scipy.signal import spectrogram
+
+
+def get_nasa_stft_data(
+    no_test: int = 2,
+    bearing: str = "B1",
+    filepath: Path = PATHDIR_TEST2,
+    nperseg: int = 256,
+    noverlap: int = 128,
+):
+    """Generuje obrazy spektrogramów STFT 2D dla NASA Bearing.
+
+    Zwraca: X_train, X_val, X_test, y_val, y_test
+    Kształt X: [Liczba_Próbek, Wysokość_STFT, Szerokość_STFT]
+    """
+    files = sorted([f for f in filepath.iterdir() if not f.name.startswith(".")])
+
+    stft_list = []
+    timestamps = []
+
+    col_idx = 0  # B1 w test 2 to kolumna 0
+    if no_test == 1:
+        # W teście 1 mamy B1_X, B1_Y itd.
+        mapping = {
+            "B1": 0,
+            "B2": 2,
+            "B3": 4,
+            "B4": 6,
+        }  # bierzemy oś X jako główną
+        col_idx = mapping.get(bearing, 0)
+
+    print(f"Generowanie spektrogramów STFT dla NASA (Test {no_test}, {bearing})...")
+
+    for f in files:
+        try:
+            # Wczytujemy surowy sygnał
+            raw = pd.read_csv(f, sep="\t", header=None, usecols=[col_idx])
+            sig = raw[col_idx].to_numpy(dtype=np.float32)
+            sig = detrend(sig, type="linear")
+
+            # Liczymy spektrogram STFT
+            freqs, times, Sxx = spectrogram(
+                sig, fs=Fs, window="hann", nperseg=nperseg, noverlap=noverlap
+            )
+
+            # Obcinamy do 5000 Hz (tam siedzi fizyka łożyska)
+            mask = freqs <= 5000
+            Sxx_sub = Sxx[mask, :]
+
+            # Decybele (dB)
+            Sxx_db = 10.0 * np.log10(Sxx_sub + 1e-6)
+
+            stft_list.append(Sxx_db)
+            timestamps.append(
+                datetime.datetime.strptime(f.name, "%Y.%m.%d.%H.%M.%S")
+            )
+        except Exception as e:
+            continue
+
+    # Tablica 3D: [N_plików, H_freq, W_time]
+    X_all = np.array(stft_list, dtype=np.float32)
+
+    # Sortowanie chronologiczne
+    sort_idx = np.argsort(timestamps)
+    X_all = X_all[sort_idx]
+
+    # Podział chronologiczny NASA
+    idx_train = 350
+    idx_val = 600
+
+    y_val = (np.arange(idx_train, idx_val) >= 530).astype(int)
+    y_test = (np.arange(idx_val, len(X_all)) >= 530).astype(int)
+
+    # Normalizacja Min-Max na podstawie stanu zdrowego (train)
+    min_val = np.min(X_all[:idx_train])
+    max_val = np.max(X_all[:idx_train]) + 1e-6
+    X_all_norm = (X_all - min_val) / (max_val - min_val)
+
+    X_train = X_all_norm[:idx_train]
+    X_val = X_all_norm[idx_train:idx_val]
+    X_test = X_all_norm[idx_val:]
+
+    print(f"NASA STFT Ready! Kształt pojedynczego obrazka: {X_train.shape[1:]}")
+    return X_train, X_val, X_test, y_val, y_test

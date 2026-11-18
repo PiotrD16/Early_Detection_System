@@ -285,3 +285,96 @@ def get_paderborn_data(filepath: Path = PADERBORN_ROOT, use_fft: bool = False):
         X_test = pipeline.transform(df_test[features])
 
     return X_train, X_val, X_test, y_val, y_test
+
+from scipy.signal import spectrogram
+from train_test_split.crc32_splitter import split_train_test_by_id
+
+
+def get_paderborn_stft_data(
+    filepath: Path = PADERBORN_ROOT, nperseg: int = 256, noverlap: int = 128
+):
+    """Generuje obrazy spektrogramów STFT 2D dla Paderborn (Cross-Bearing) z użyciem splittera crc32.
+
+    Zwraca: X_train, X_val, X_test, y_val, y_test
+    """
+    if filepath is None or not filepath.exists():
+        raise ValueError(f"Błędna ścieżka: {filepath}")
+
+    def process_paderborn_folders(mode_prefix):
+        folders = [
+            f
+            for f in sorted(filepath.iterdir())
+            if f.is_dir() and f.name.startswith(mode_prefix)
+        ]
+        stft_imgs = []
+        bearing_codes = []
+
+        for folder in folders:
+            mat_files = sorted(f for f in folder.iterdir() if f.suffix == ".mat")
+            for f in mat_files:
+                try:
+                    sig = extract_vibration_from_mat(f)
+                    if len(sig) < 131_072:
+                        continue
+                    sig = detrend(
+                        sig[:131_072].astype(np.float32), type="linear"
+                    )
+
+                    freqs, times, Sxx = spectrogram(
+                        sig,
+                        fs=Fs,
+                        window="hann",
+                        nperseg=nperseg,
+                        noverlap=noverlap,
+                    )
+                    mask = freqs <= 5000
+                    Sxx_db = 10.0 * np.log10(Sxx[mask, :] + 1e-6)
+
+                    stft_imgs.append(Sxx_db)
+                    bearing_codes.append(f.stem.split("_")[3])
+                except Exception:
+                    continue
+
+        return np.array(stft_imgs, dtype=np.float32), pd.DataFrame(
+            {"Bearing_Code": bearing_codes}
+        )
+
+    print("Generowanie spektrogramów STFT dla Paderborn...")
+    X_healthy, df_h = process_paderborn_folders(mode_prefix=("K0"))
+    X_damaged, df_d = process_paderborn_folders(mode_prefix=("KA", "KI", "KB"))
+
+    # 1. Cross-Bearing dla łożysk zdrowych
+    train_bearings = ["K001", "K002", "K004", "K005"]
+    val_bearings = ["K003"]
+    test_bearings = ["K006"]
+
+    idx_tr = np.where(df_h["Bearing_Code"].isin(train_bearings))[0]
+    idx_v = np.where(df_h["Bearing_Code"].isin(val_bearings))[0]
+    idx_te = np.where(df_h["Bearing_Code"].isin(test_bearings))[0]
+
+    # 2. Podział uszkodzeń za pomocą TWOJEGO splittera crc32 (30% val, 70% test)!
+    df_d_val, df_d_test = split_train_test_by_id(
+        df_d, test_ratio=0.70, column="Bearing_Code"
+    )
+    idx_d_val = df_d_val.index.to_numpy()
+    idx_d_test = df_d_test.index.to_numpy()
+
+    # 3. Składanie zbiorów
+    X_train = X_healthy[idx_tr]
+    X_val = np.vstack([X_healthy[idx_v], X_damaged[idx_d_val]])
+    X_test = np.vstack([X_healthy[idx_te], X_damaged[idx_d_test]])
+
+    y_val = np.array([0] * len(idx_v) + [1] * len(idx_d_val))
+    y_test = np.array([0] * len(idx_te) + [1] * len(idx_d_test))
+
+    # 4. Normalizacja Min-Max
+    min_v = np.min(X_train)
+    max_v = np.max(X_train) + 1e-6
+    X_train = (X_train - min_v) / (max_v - min_v)
+    X_val = (X_val - min_v) / (max_v - min_v)
+    X_test = (X_test - min_v) / (max_v - min_v)
+
+    print(
+        f"Paderborn STFT Ready! Kształt pojedynczego obrazka: {X_train.shape[1:]}"
+    )
+    return X_train, X_val, X_test, y_val, y_test
