@@ -3,12 +3,7 @@ import torch.nn as nn
 
 class LSTM_Autoencoder(nn.Module):
 
-    def __init__(
-        self,
-        input_dim: int,
-        hidden_dim: int = 32,
-        latent_dim: int = 8,
-    ):
+    def __init__(self,input_dim: int,hidden_dim: int = 32,latent_dim: int = 8,):
         super().__init__()
 
         self.input_dim = input_dim

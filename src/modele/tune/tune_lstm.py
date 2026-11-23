@@ -48,7 +48,7 @@ def objective(
 
     input_dim = int(X_tr_seq.shape[2])
 
-    device = torch_directml.device()
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     model = LSTM_Autoencoder(
         input_dim=input_dim, hidden_dim=hidden_dim, latent_dim=latent_dim
