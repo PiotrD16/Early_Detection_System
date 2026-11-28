@@ -13,16 +13,14 @@ def isolation_forest(
         - n_jobs - ile rdzeni wykorzystac do obliczen
     """
 
-    if df is None or df.empty:
+    if df is None:
         raise ValueError("DataFrame doesn't exist or is empty")
     if contamination < 0 or contamination > 1:
         raise ValueError("Contamination must be between 0 and 1")
-    if n_estimators < 0 or isinstance(n_estimators, int):
+    if n_estimators < 0 or not isinstance(n_estimators, int):
         raise ValueError("n_estimators must be a positive integer")
-    if random_state < 0 or isinstance(random_state, int):
+    if random_state < 0 or not isinstance(random_state, int):
         raise ValueError("random_state must be a positive integer")
-    if n_jobs < 0 or isinstance(n_jobs, int):
-        raise ValueError("n_jobs must be a positive integer")
 
     model = IsolationForest(
         n_estimators=n_estimators,

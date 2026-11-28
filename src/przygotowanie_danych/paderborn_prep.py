@@ -1,10 +1,10 @@
+from pathlib import Path
 import numpy as np
 import pandas as pd
+from scipy import stats
 from scipy.fft import rfft, rfftfreq
 from scipy.io import loadmat
-from pathlib import Path
-from scipy.signal import get_window, detrend, hilbert
-from scipy import stats
+from scipy.signal import detrend, get_window, hilbert, spectrogram
 
 from preprocessing.pipeline import get_pipeline
 from train_test_split.crc32_splitter import split_train_test_by_id
@@ -15,16 +15,17 @@ Fs = 64_000
 BASE_DIR = Path(__file__).resolve().parent
 PADERBORN_ROOT = BASE_DIR.parent.parent / "datasets" / "Paderborn"
 
+
 def extract_vibration_from_mat(filepath: Path) -> np.ndarray:
-    """
-        Extracts the vibration_1 channel from the Paderborn MATLAB structure.
-    """
+    """Extracts the vibration_1 channel from the Paderborn MATLAB structure."""
     filepath = Path(filepath)
     file = loadmat(str(filepath))
     main_key = filepath.stem
 
     if main_key not in file:
-        raise ValueError(f"Couldn't find MATLAB variable {main_key!r} in {filepath}")
+        raise ValueError(
+            f"Couldn't find MATLAB variable {main_key!r} in {filepath}"
+        )
 
     data_struct = file[main_key][0, 0]
     channels = np.asarray(data_struct["Y"]).reshape(-1)
@@ -33,9 +34,13 @@ def extract_vibration_from_mat(filepath: Path) -> np.ndarray:
         if channel_name == "vibration_1":
             vibration_signal = np.asarray(channel["Data"]).reshape(-1)
             if not np.issubdtype(vibration_signal.dtype, np.number):
-                raise ValueError(f"Channel 'vibration_1' in {filepath} is not numeric")
+                raise ValueError(
+                    f"Channel 'vibration_1' in {filepath} is not numeric"
+                )
             if vibration_signal.size == 0:
-                raise ValueError(f"Channel 'vibration_1' in {filepath} is empty")
+                raise ValueError(
+                    f"Channel 'vibration_1' in {filepath} is empty"
+                )
             return vibration_signal
 
     raise ValueError(f"Channel 'vibration_1' not found in {filepath}")
@@ -61,11 +66,23 @@ def load_data_from_file(filepath: Path):
         else:
             fault_type = "Other"
 
+        # Konwersja kodów warunków pracy na czyste wartości liczbowe:
+        rpm_str = parts[0] if len(parts) > 0 else ""
+        torque_str = parts[1] if len(parts) > 1 else ""
+        force_str = parts[2] if len(parts) > 2 else ""
+
+        rpm_val = 1500.0 if rpm_str == "N15" else 900.0
+        torque_val = 0.7 if torque_str == "M07" else 0.1
+        force_val = 1000.0 if force_str == "F10" else 400.0
+
         features = {
             "Filename": filepath.name,
-            "Rotation_Speed": parts[0] if len(parts) > 0 else None,
-            "Torque": parts[1] if len(parts) > 1 else None,
-            "Force": parts[2] if len(parts) > 2 else None,
+            "Rotation_Speed": rpm_str,
+            "Torque": torque_str,
+            "Force": force_str,
+            "RPM": rpm_val,
+            "Torque_Nm": torque_val,
+            "Force_N": force_val,
             "Bearing_Code": bearing_code,  # np. K001, KA04
             "Fault_Type": fault_type,  # Healthy / Outer_Race / Inner_Race
             "Is_Normal": 1 if fault_type == "Healthy" else 0,
@@ -115,16 +132,19 @@ def load_data_from_file(filepath: Path):
 
         # Pasmo wysokoczęstotliwościowe (High-Frequency Band)
         hf_band = (fft_freqs >= 4000) & (fft_freqs <= 20_000)
+        total_energy = np.sum(fft_amps**2)
+        features["HF_Energy"] = np.sum(fft_amps[hf_band] ** 2) / (
+            total_energy + 1e-6
+        )
 
-        total_energy = np.sum(fft_amps ** 2)
-        features['HF_Energy'] = np.sum(fft_amps[hf_band] ** 2) / (total_energy + 1e-6)
-
-        # Obwiednia sygnału (tutaj dodaje jej kurtoze)
+        # Obwiednia sygnału (Hilbert)
         hilbert_signal = np.abs(hilbert(signal))
         hilbert_ac = hilbert_signal - np.mean(hilbert_signal)
 
-        features['Hilbert_Kurtosis'] = stats.kurtosis(hilbert_ac, fisher=True).astype(float)
-        features['Hilbert_RMS'] = np.sqrt(np.mean(hilbert_ac ** 2))
+        features["Hilbert_Kurtosis"] = stats.kurtosis(
+            hilbert_ac, fisher=True
+        ).astype(float)
+        features["Hilbert_RMS"] = np.sqrt(np.mean(hilbert_ac**2))
 
         return features, fft_amps, fft_freqs
 
@@ -134,8 +154,7 @@ def load_data_from_file(filepath: Path):
 
 
 def create_full_dataset_for_bearing(filepath: Path, mode: str = "all"):
-    """
-    Tworzy zestaw danych z Paderborn.
+    """Tworzy zestaw danych z Paderborn.
 
     Parametr mode:
         - 'healthy': tylko zdrowe foldery (K001-K006)
@@ -143,11 +162,12 @@ def create_full_dataset_for_bearing(filepath: Path, mode: str = "all"):
         - 'all': wszystkie dostępne foldery
     """
     if not isinstance(filepath, Path):
-        raise TypeError("Parametr 'filepath' musi być obiektem typu pathlib.Path")
+        raise TypeError(
+            "Parametr 'filepath' musi być obiektem typu pathlib.Path"
+        )
     if not filepath.exists():
         raise FileNotFoundError(f"Plik pod ścieżką '{filepath}' nie istnieje.")
 
-    # Filtrowanie folderów zależnie od trybu
     all_folders = [
         folder
         for folder in sorted(filepath.iterdir())
@@ -165,7 +185,9 @@ def create_full_dataset_for_bearing(filepath: Path, mode: str = "all"):
     elif mode == "all":
         selected_folders = all_folders
     else:
-        raise ValueError("Parametr mode musi mieć wartość: 'healthy', 'damaged' lub 'all'")
+        raise ValueError(
+            "Parametr mode musi mieć wartość: 'healthy', 'damaged' lub 'all'"
+        )
 
     list_features = []
     list_fft_amps = []
@@ -199,16 +221,17 @@ def create_full_dataset_for_bearing(filepath: Path, mode: str = "all"):
 
     return None, None, None
 
-def get_paderborn_data(filepath: Path = PADERBORN_ROOT, use_fft: bool = False):
+
+def get_paderborn_data(
+    filepath: Path = PADERBORN_ROOT,
+    use_fft: bool = False,
+    include_operating_conditions: bool = False,
+):
     """Pobiera, dzieli i przygotowuje dane dla Paderborn University.
 
     use_fft=False -> zwraca wyselekcjonowane cechy tabelaryczne (StandardScaler)
     use_fft=True  -> zwraca widmo FFT obcięte do 1024 prążków (dla 1D-CNN)
-
-    Podział Cross-Bearing (żelazna gwarancja obecności obu klas w Val i Test):
-      - Train: K001, K002, K004, K005 (tylko zdrowe)
-      - Val:   K003 (zdrowe) + 30% uszkodzeń
-      - Test:  K006 (zdrowe) + 70% uszkodzeń
+    include_operating_conditions=True -> dodaje kolumny RPM, Torque_Nm, Force_N
     """
     if filepath is None or not filepath.exists():
         raise ValueError(f"Nie można odnaleźć pliku pod ścieżką: {filepath}")
@@ -252,7 +275,6 @@ def get_paderborn_data(filepath: Path = PADERBORN_ROOT, use_fft: bool = False):
     y_test = (df_test["Is_Normal"] == 0).astype(int)
 
     if use_fft:
-
         fft_h_sub = fft_healthy[:, :1024].astype(np.float32)
         fft_d_sub = fft_damaged[:, :1024].astype(np.float32)
 
@@ -279,15 +301,15 @@ def get_paderborn_data(filepath: Path = PADERBORN_ROOT, use_fft: bool = False):
             "HF_Energy",
             "Hilbert_Kurtosis",
         ]
+        if include_operating_conditions:
+            features = ["RPM", "Torque_Nm", "Force_N"] + features
+
         pipeline = get_pipeline()
         X_train = pipeline.fit_transform(df_train[features])
         X_val = pipeline.transform(df_val[features])
         X_test = pipeline.transform(df_test[features])
 
     return X_train, X_val, X_test, y_val, y_test
-
-from scipy.signal import spectrogram
-from train_test_split.crc32_splitter import split_train_test_by_id
 
 
 def get_paderborn_stft_data(
@@ -343,7 +365,6 @@ def get_paderborn_stft_data(
     X_healthy, df_h = process_paderborn_folders(mode_prefix=("K0"))
     X_damaged, df_d = process_paderborn_folders(mode_prefix=("KA", "KI", "KB"))
 
-    # 1. Cross-Bearing dla łożysk zdrowych
     train_bearings = ["K001", "K002", "K004", "K005"]
     val_bearings = ["K003"]
     test_bearings = ["K006"]
@@ -352,14 +373,12 @@ def get_paderborn_stft_data(
     idx_v = np.where(df_h["Bearing_Code"].isin(val_bearings))[0]
     idx_te = np.where(df_h["Bearing_Code"].isin(test_bearings))[0]
 
-    # 2. Podział uszkodzeń za pomocą TWOJEGO splittera crc32 (30% val, 70% test)!
     df_d_val, df_d_test = split_train_test_by_id(
         df_d, test_ratio=0.70, column="Bearing_Code"
     )
     idx_d_val = df_d_val.index.to_numpy()
     idx_d_test = df_d_test.index.to_numpy()
 
-    # 3. Składanie zbiorów
     X_train = X_healthy[idx_tr]
     X_val = np.vstack([X_healthy[idx_v], X_damaged[idx_d_val]])
     X_test = np.vstack([X_healthy[idx_te], X_damaged[idx_d_test]])
@@ -367,7 +386,6 @@ def get_paderborn_stft_data(
     y_val = np.array([0] * len(idx_v) + [1] * len(idx_d_val))
     y_test = np.array([0] * len(idx_te) + [1] * len(idx_d_test))
 
-    # 4. Normalizacja Min-Max
     min_v = np.min(X_train)
     max_v = np.max(X_train) + 1e-6
     X_train = (X_train - min_v) / (max_v - min_v)
