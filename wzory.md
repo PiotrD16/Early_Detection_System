@@ -57,7 +57,7 @@ sygnału, czyli miarą jego intensywności. Jednostka: $U$.
 ### `Max_Amp` — maksymalna amplituda bezwzględna
 
 $$
-\mathrm{Max\_Amp} = \max_{0\leq n<N}|x_n|.
+\mathrm{Max\_Amp} = \max_{0\leq n<N}|x_n|
 $$
 
 Opisuje największe wychylenie od zera w analizowanym fragmencie,
