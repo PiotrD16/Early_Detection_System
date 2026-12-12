@@ -29,10 +29,8 @@ def main():
     np.random.seed(42)
 
     print("1. Pobieranie danych MAFAULDA (zmienne obroty 12-60 Hz)...")
-    X_train, X_val, X_test, y_val, y_test = get_mafaulda_data(
-        column_name="Underhang_Axial"
-    )
-    input_dim = X_train.shape[1]  # 5 cech: Rotation_Freq + 4 cechy wibracyjne
+    X_train, X_val, X_test, y_val, y_test = get_mafaulda_data()
+    input_dim = X_train.shape[1]
     print(f" -> Liczba cech wejściowych: {input_dim}")
 
     print("2. Trening modelu referencyjnego...")
@@ -132,10 +130,15 @@ def main():
 
     column_names = [
         "Rotation_Frequency",
-        "RMS",
-        "Kurtosis",
-        "Skewness",
-        "Freq_Centroid",
+        *[
+            f"{axis}_{feature}"
+            for axis in (
+                "Underhang_Axial",
+                "Underhang_Radial",
+                "Underhang_Tangential",
+            )
+            for feature in ("RMS", "Kurtosis", "Skewness", "Freq_Centroid")
+        ],
         "Is_Anomaly",
     ]
     df_samples = pd.DataFrame(

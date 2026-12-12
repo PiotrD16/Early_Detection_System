@@ -14,11 +14,18 @@ def objective(trial: optuna.trial.Trial, X_train: torch.Tensor, X_val: torch.Ten
 
     device = torch_directml.device()
 
-    model = CNN_2D(in_channels=1, out_channels=hidden, kernel_size=kernel_size).to(device)
     loss_fn = torch.nn.MSELoss()
-    optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate, weight_decay=weight_decay, foreach=False)
-
-    X_train = torch.tensor(X_train, dtype=torch.float32).unsqueeze(1)
+    X_train = torch.as_tensor(X_train, dtype=torch.float32)
+    if X_train.ndim == 3:
+        X_train = X_train.unsqueeze(1)
+    elif X_train.ndim != 4:
+        raise ValueError(f"Oczekiwano X_train o wymiarze 3 lub 4, otrzymano {X_train.ndim}")
+    model = CNN_2D(
+        in_channels=X_train.shape[1], out_channels=hidden, kernel_size=kernel_size
+    ).to(device)
+    optimizer = torch.optim.Adam(
+        model.parameters(), lr=learning_rate, weight_decay=weight_decay, foreach=False
+    )
     train_set = TensorDataset(X_train)
     train_loader = DataLoader(train_set, batch_size=batch_size, shuffle=True, drop_last=True)
 
@@ -38,7 +45,12 @@ def objective(trial: optuna.trial.Trial, X_train: torch.Tensor, X_val: torch.Ten
     model.eval()
 
     with torch.no_grad():
-        X_val = torch.tensor(X_val, dtype=torch.float32).unsqueeze(1).to(device)
+        X_val = torch.as_tensor(X_val, dtype=torch.float32)
+        if X_val.ndim == 3:
+            X_val = X_val.unsqueeze(1)
+        elif X_val.ndim != 4:
+            raise ValueError(f"Oczekiwano X_val o wymiarze 3 lub 4, otrzymano {X_val.ndim}")
+        X_val = X_val.to(device)
         preds = model(X_val).to(device)
 
         loss = torch.mean((X_val - preds) ** 2, dim=(1,2,3)).cpu().numpy()

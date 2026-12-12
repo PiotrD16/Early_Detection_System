@@ -224,7 +224,7 @@ def run_comparison_for_dataset(dataset_name: str):
     if dataset_name == "NASA":
         X_tr, X_v, _, y_v, _ = get_nasa_data(no_test=2, bearing="B1")
     elif dataset_name == "MAFAULDA":
-        X_tr, X_v, _, y_v, _ = get_mafaulda_data(column_name="Underhang_Axial")
+        X_tr, X_v, _, y_v, _ = get_mafaulda_data()
     elif dataset_name == "PADERBORN":
         X_tr, X_v, _, y_v, _ = get_paderborn_data()
 
@@ -306,13 +306,20 @@ def run_comparison_for_dataset(dataset_name: str):
         X_tr_fft, X_v_fft, _, _, _ = get_paderborn_data(use_fft=True)
 
     c_1d = cfg["1D-CNN"]
+    X_tr_fft_t = torch.as_tensor(X_tr_fft, dtype=torch.float32)
+    X_v_fft_t = torch.as_tensor(X_v_fft, dtype=torch.float32)
+    if X_tr_fft_t.ndim == 2:
+        X_tr_fft_t = X_tr_fft_t.unsqueeze(1)
+        X_v_fft_t = X_v_fft_t.unsqueeze(1)
     m_1d = CNN_1D(
-        n_features_in=1, hidden=c_1d["hidden"], kernel_size=c_1d["kernel_size"]
+        n_features_in=X_tr_fft_t.shape[1],
+        hidden=c_1d["hidden"],
+        kernel_size=c_1d["kernel_size"],
     )
     fpr, tpr, a, f1, p, r = train_and_eval_pytorch_with_f1(
         m_1d,
-        torch.tensor(X_tr_fft, dtype=torch.float32).unsqueeze(1),
-        torch.tensor(X_v_fft, dtype=torch.float32).unsqueeze(1),
+        X_tr_fft_t,
+        X_v_fft_t,
         y_v,
         lr=c_1d["lr"],
         weight_decay=c_1d["weight_decay"],
@@ -339,13 +346,20 @@ def run_comparison_for_dataset(dataset_name: str):
 
     # D. 2D-CNN
     c_2d = cfg["2D-CNN"]
+    X_tr_stft_t = torch.as_tensor(X_tr_stft, dtype=torch.float32)
+    X_v_stft_t = torch.as_tensor(X_v_stft, dtype=torch.float32)
+    if X_tr_stft_t.ndim == 3:
+        X_tr_stft_t = X_tr_stft_t.unsqueeze(1)
+        X_v_stft_t = X_v_stft_t.unsqueeze(1)
     m_2d = CNN_2D(
-        in_channels=1, out_channels=c_2d["hidden"], kernel_size=c_2d["kernel_size"]
+        in_channels=X_tr_stft_t.shape[1],
+        out_channels=c_2d["hidden"],
+        kernel_size=c_2d["kernel_size"],
     )
     fpr, tpr, a, f1, p, r = train_and_eval_pytorch_with_f1(
         m_2d,
-        torch.tensor(X_tr_stft, dtype=torch.float32).unsqueeze(1),
-        torch.tensor(X_v_stft, dtype=torch.float32).unsqueeze(1),
+        X_tr_stft_t,
+        X_v_stft_t,
         y_v,
         lr=c_2d["lr"],
         weight_decay=c_2d["weight_decay"],
@@ -364,8 +378,18 @@ def run_comparison_for_dataset(dataset_name: str):
 
     # E. LSTM Autoencoder
     c_lstm = cfg["LSTM"]
-    X_tr_l = np.swapaxes(X_tr_stft, 1, 2)
-    X_v_l = np.swapaxes(X_v_stft, 1, 2)
+    if X_tr_stft.ndim == 3:
+        X_tr_l = np.swapaxes(X_tr_stft, 1, 2)
+        X_v_l = np.swapaxes(X_v_stft, 1, 2)
+    else:
+        n_train, channels, height, width = X_tr_stft.shape
+        X_tr_l = X_tr_stft.transpose(0, 3, 1, 2).reshape(
+            n_train, width, channels * height
+        )
+        n_val, val_channels, val_height, val_width = X_v_stft.shape
+        X_v_l = X_v_stft.transpose(0, 3, 1, 2).reshape(
+            n_val, val_width, val_channels * val_height
+        )
     m_lstm = LSTM_Autoencoder(
         input_dim=X_tr_l.shape[2],
         hidden_dim=c_lstm["hidden_dim"],
@@ -427,5 +451,5 @@ def run_comparison_for_dataset(dataset_name: str):
 
 
 if __name__ == "__main__":
-    for d in ["NASA", "MAFAULDA", "PADERBORN"]:
+    for d in ["MAFAULDA"]:
         run_comparison_for_dataset(d)

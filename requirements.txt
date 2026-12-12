@@ -9,4 +9,3 @@ tqdm
 scikit-learn
 crc32c
 optuna
-torch-directml

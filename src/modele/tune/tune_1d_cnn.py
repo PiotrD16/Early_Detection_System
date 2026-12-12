@@ -15,9 +15,16 @@ def objective(trial: optuna.trial.Trial, X_train: torch.Tensor, X_val: torch.Ten
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    X_train = torch.tensor(X_train, dtype=torch.float32).unsqueeze(1).to(device)
+    X_train = torch.as_tensor(X_train, dtype=torch.float32)
+    if X_train.ndim == 2:
+        X_train = X_train.unsqueeze(1)
+    elif X_train.ndim != 3:
+        raise ValueError(f"Oczekiwano X_train o wymiarze 2 lub 3, otrzymano {X_train.ndim}")
+    X_train = X_train.to(device)
 
-    model = CNN_1D(hidden=hidden, kernel_size=kernel_size).to(device)
+    model = CNN_1D(
+        n_features_in=X_train.shape[1], hidden=hidden, kernel_size=kernel_size
+    ).to(device)
     optimizer = torch.optim.AdamW(params=model.parameters(), lr=learning_rate, weight_decay=weight_decay)
     loss_fn = torch.nn.MSELoss()
 
@@ -47,10 +54,15 @@ def objective(trial: optuna.trial.Trial, X_train: torch.Tensor, X_val: torch.Ten
 
     model.eval()
     with torch.no_grad():
-        X_val = torch.tensor(X_val, dtype=torch.float32).unsqueeze(1).to(device)
+        X_val = torch.as_tensor(X_val, dtype=torch.float32)
+        if X_val.ndim == 2:
+            X_val = X_val.unsqueeze(1)
+        elif X_val.ndim != 3:
+            raise ValueError(f"Oczekiwano X_val o wymiarze 2 lub 3, otrzymano {X_val.ndim}")
+        X_val = X_val.to(device)
         preds = model(X_val).to(device)
 
-        loss = torch.mean((X_val - preds) ** 2, dim=2).cpu().numpy()
+        loss = torch.mean((X_val - preds) ** 2, dim=(1, 2)).cpu().numpy()
         auc = roc_auc_score(y_val, loss)
     return auc
 

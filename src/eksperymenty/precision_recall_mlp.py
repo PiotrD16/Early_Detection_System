@@ -87,9 +87,7 @@ def evaluate_mlp_pr(dataset_name: str):
             no_test=2, bearing="B1"
         )
     elif dataset_name == "MAFAULDA":
-        X_train, X_val, X_test, y_val, y_test = get_mafaulda_data(
-            column_name="Underhang_Axial"
-        )
+        X_train, X_val, X_test, y_val, y_test = get_mafaulda_data()
     elif dataset_name == "PADERBORN":
         X_train, X_val, X_test, y_val, y_test = get_paderborn_data()
 

@@ -6,7 +6,7 @@ class CNN_1D(nn.Module):
     Class for 1D CNN Autoencoder
     It goes through the spectrum of the signal (after FFT) and tries to reconstruct the spectrum
     It takes:
-        a) n_features_in: number of input features (it should be 1)
+        a) n_features_in: number of input channels
         b) hidden: number of neurons in a hidden layer
     """
     def __init__(self, n_features_in: int = 1, hidden:int = 16, kernel_size: int = 5):

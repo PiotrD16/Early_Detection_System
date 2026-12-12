@@ -20,7 +20,6 @@ from przygotowanie_danych.paderborn_prep import (
 # Model: "LSTM" | "CNN_2D" | "CNN" | "MLP" | "OCSVM"
 MODEL_TYPE = "LSTM"
 
-
 def main(dataset: str):
     print(f"\n   START: Model {MODEL_TYPE} na zbiorze {dataset}")
 
@@ -30,9 +29,7 @@ def main(dataset: str):
                 no_test=2, bearing="B1"
             )
         elif dataset == "MAFAULDA":
-            X_train, X_val, X_test, y_val, y_test = get_mafaulda_stft_data(
-                column_name="Underhang_Axial"
-            )
+            X_train, X_val, X_test, y_val, y_test = get_mafaulda_stft_data()
         elif dataset == "PADERBORN":
             X_train, X_val, X_test, y_val, y_test = get_paderborn_stft_data()
 
@@ -45,7 +42,7 @@ def main(dataset: str):
             )
         elif dataset == "MAFAULDA":
             X_train, X_val, X_test, y_val, y_test = get_mafaulda_data(
-                column_name="Underhang_Axial", use_fft=use_fft
+                use_fft=use_fft
             )
         elif dataset == "PADERBORN":
             X_train, X_val, X_test, y_val, y_test = get_paderborn_data(

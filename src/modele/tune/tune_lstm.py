@@ -41,10 +41,22 @@ def objective(
         X_tr_seq = create_sequences_X(X_train, seq_len=seq_len)
         X_v_seq = create_sequences_X(X_val, seq_len=seq_len)
         y_v_seq = create_sequences_y(y_val, seq_len=seq_len)
-    else:
-        X_tr_seq = X_train
-        X_v_seq = X_val
+    elif X_train.ndim == 3:
+        X_tr_seq = np.swapaxes(X_train, 1, 2)
+        X_v_seq = np.swapaxes(X_val, 1, 2)
         y_v_seq = y_val
+    elif X_train.ndim == 4:
+        n_samples, channels, height, width = X_train.shape
+        X_tr_seq = X_train.transpose(0, 3, 1, 2).reshape(
+            n_samples, width, channels * height
+        )
+        val_samples, val_channels, val_height, val_width = X_val.shape
+        X_v_seq = X_val.transpose(0, 3, 1, 2).reshape(
+            val_samples, val_width, val_channels * val_height
+        )
+        y_v_seq = y_val
+    else:
+        raise ValueError(f"Oczekiwano X_train o wymiarze 2, 3 lub 4, otrzymano {X_train.ndim}")
 
     input_dim = int(X_tr_seq.shape[2])
 

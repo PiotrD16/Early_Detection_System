@@ -2,6 +2,8 @@ import torch
 import torch.nn as nn
 
 class CNN_2D(nn.Module):
+    """2D convolutional autoencoder supporting one or more input channels."""
+
     def __init__(self, in_channels, out_channels, kernel_size):
         super(CNN_2D, self).__init__()
 
