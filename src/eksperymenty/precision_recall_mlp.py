@@ -19,7 +19,6 @@ SRC_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SRC_DIR))
 
 from modele.mlp_perceptron import MLP_Architecture
-from preprocessing import pipeline
 from przygotowanie_danych.mafaulda_prep import get_mafaulda_data
 from przygotowanie_danych.nasa_bearing_prep import get_nasa_data
 from przygotowanie_danych.paderborn_prep import get_paderborn_data
@@ -91,23 +90,17 @@ def evaluate_mlp_pr(dataset_name: str):
     elif dataset_name == "PADERBORN":
         X_train, X_val, X_test, y_val, y_test = get_paderborn_data()
 
-    # 2. Skalowanie cech
-    pipe = pipeline.get_pipeline()
-    X_train_sc = pipe.fit_transform(X_train)
-    X_val_sc = pipe.transform(X_val)
-    X_test_sc = pipe.transform(X_test)
-
-    input_dim = X_train_sc.shape[1]
+    input_dim = X_train.shape[1]
     model = MLP_Architecture(n_features_in=input_dim, hidden=cfg["hidden"], latent=cfg["latent"])
-    model = train_mlp(model, X_train_sc, cfg)
+    model = train_mlp(model, X_train, cfg)
 
 
     model.eval()
     with torch.no_grad():
-        X_v_t = torch.tensor(X_val_sc, dtype=torch.float32)
+        X_v_t = torch.tensor(X_val, dtype=torch.float32)
         err_val = (torch.mean((X_v_t - model(X_v_t)) ** 2, dim=1).cpu().numpy())
 
-        X_te_t = torch.tensor(X_test_sc, dtype=torch.float32)
+        X_te_t = torch.tensor(X_test, dtype=torch.float32)
         anomaly_scores = (torch.mean((X_te_t - model(X_te_t)) ** 2, dim=1).cpu().numpy())
 
     precisions, recalls, thresholds = precision_recall_curve(y_val, err_val)

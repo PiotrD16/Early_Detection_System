@@ -31,7 +31,7 @@ def main():
     X_train, X_val, X_test, y_val, y_test = get_nasa_data(
         no_test=2, bearing="B1", use_fft=False
     )
-    input_dim = X_train.shape[1]  # 4 cechy: RMS, Kurtosis, Skewness, Centroid
+    input_dim = X_train.shape[1]
     print(f" -> Liczba cech wejściowych: {input_dim}")
 
     print("2. Trening modelu referencyjnego...")

@@ -1,5 +1,6 @@
 from pathlib import Path
 import sys
+import json
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -21,18 +22,14 @@ from modele.isolation_forest import isolation_forest
 from modele.LSTM_Autoencoder import LSTM_Autoencoder
 from modele.mlp_perceptron import MLP_Architecture
 from modele.oneclass_svm import oneclass_svm
-from preprocessing import pipeline
 from przygotowanie_danych.mafaulda_prep import (
-    get_mafaulda_data,
-    get_mafaulda_stft_data,
+    get_mafaulda_representations,
 )
 from przygotowanie_danych.nasa_bearing_prep import (
-    get_nasa_data,
-    get_nasa_stft_data,
+    get_nasa_representations,
 )
 from przygotowanie_danych.paderborn_prep import (
-    get_paderborn_data,
-    get_paderborn_stft_data,
+    get_paderborn_representations,
 )
 
 # Najlepsze hiperparametry dobrane przez Optunę / GridSearch:
@@ -134,6 +131,37 @@ BEST_CONFIGS = {
         },
     },
 }
+CONFIG_PATH = Path(__file__).with_name("best_model_params.json")
+
+
+def _load_and_save_configs():
+    if not CONFIG_PATH.exists():
+        raise FileNotFoundError(
+            "Brak przeliczonych parametrów. Uruchom "
+            "`python src\\eksperymenty\\run_optuna.py --model ALL` przed ewaluacją."
+        )
+    with CONFIG_PATH.open("r", encoding="utf-8") as config_file:
+        tuned_configs = json.load(config_file)
+    missing = [
+        f"{dataset}/{model_name}"
+        for dataset, models in BEST_CONFIGS.items()
+        for model_name in models
+        if model_name not in tuned_configs.get(dataset, {})
+    ]
+    if missing:
+        raise ValueError(
+            "Brakuje przeliczonych parametrów dla "
+            + ", ".join(missing)
+            + ". Uruchom `python src\\eksperymenty\\run_optuna.py --model ALL`."
+        )
+    for dataset, models in tuned_configs.items():
+        if dataset in BEST_CONFIGS:
+            for model_name, params in models.items():
+                if model_name in BEST_CONFIGS[dataset]:
+                    BEST_CONFIGS[dataset][model_name].update(params)
+    with CONFIG_PATH.open("w", encoding="utf-8") as config_file:
+        json.dump(BEST_CONFIGS, config_file, indent=2)
+    return BEST_CONFIGS
 
 
 def train_and_eval_pytorch_with_f1(
@@ -216,21 +244,18 @@ def train_and_eval_pytorch_with_f1(
 
 def run_comparison_for_dataset(dataset_name: str):
     print(f"\n{'='*20} BADANIE METRYK DLA: {dataset_name} {'='*20}")
-    cfg = BEST_CONFIGS[dataset_name]
+    cfg = _load_and_save_configs()[dataset_name]
     metrics_table = []
     roc_results = {}
 
-    # 1. Dane Tabelaryczne
     if dataset_name == "NASA":
-        X_tr, X_v, _, y_v, _ = get_nasa_data(no_test=2, bearing="B1")
+        representations = get_nasa_representations(no_test=2, bearing="B1")
     elif dataset_name == "MAFAULDA":
-        X_tr, X_v, _, y_v, _ = get_mafaulda_data()
+        representations = get_mafaulda_representations()
     elif dataset_name == "PADERBORN":
-        X_tr, X_v, _, y_v, _ = get_paderborn_data()
+        representations = get_paderborn_representations()
 
-    pipe = pipeline.get_pipeline()
-    X_tr_sc = pipe.fit_transform(X_tr)
-    X_v_sc = pipe.transform(X_v)
+    X_tr_sc, X_v_sc, _, y_v, _ = representations["features"]
 
     # A. Isolation Forest
     m_if = isolation_forest(
@@ -297,13 +322,8 @@ def run_comparison_for_dataset(dataset_name: str):
         }
     )
 
-    # 2. Dane Widmowe 1D (1D-CNN)
-    if dataset_name == "NASA":
-        X_tr_fft, X_v_fft, _, _, _ = get_nasa_data(use_fft=True)
-    elif dataset_name == "MAFAULDA":
-        X_tr_fft, X_v_fft, _, _, _ = get_mafaulda_data(use_fft=True)
-    elif dataset_name == "PADERBORN":
-        X_tr_fft, X_v_fft, _, _, _ = get_paderborn_data(use_fft=True)
+    # 2. Widmo SES (1D-CNN)
+    X_tr_fft, X_v_fft, _, _, _ = representations["ses"]
 
     c_1d = cfg["1D-CNN"]
     X_tr_fft_t = torch.as_tensor(X_tr_fft, dtype=torch.float32)
@@ -325,10 +345,10 @@ def run_comparison_for_dataset(dataset_name: str):
         weight_decay=c_1d["weight_decay"],
         batch_size=c_1d["batch_size"],
     )
-    roc_results["1D-CNN (FFT)"] = (fpr, tpr, a)
+    roc_results["1D-CNN (SES)"] = (fpr, tpr, a)
     metrics_table.append(
         {
-            "Model": "1D-CNN (FFT)",
+            "Model": "1D-CNN (SES)",
             "F1-Score": f1,
             "Precision": p,
             "Recall": r,
@@ -336,13 +356,8 @@ def run_comparison_for_dataset(dataset_name: str):
         }
     )
 
-    # 3. Dane STFT (2D-CNN i LSTM)
-    if dataset_name == "NASA":
-        X_tr_stft, X_v_stft, _, _, _ = get_nasa_stft_data()
-    elif dataset_name == "MAFAULDA":
-        X_tr_stft, X_v_stft, _, _, _ = get_mafaulda_stft_data()
-    elif dataset_name == "PADERBORN":
-        X_tr_stft, X_v_stft, _, _, _ = get_paderborn_stft_data()
+    # 3. STFT obrazy dla 2D-CNN oraz sekwencje ramek STFT dla LSTM
+    X_tr_stft, X_v_stft, _, _, _ = representations["stft"]
 
     # D. 2D-CNN
     c_2d = cfg["2D-CNN"]
@@ -378,18 +393,7 @@ def run_comparison_for_dataset(dataset_name: str):
 
     # E. LSTM Autoencoder
     c_lstm = cfg["LSTM"]
-    if X_tr_stft.ndim == 3:
-        X_tr_l = np.swapaxes(X_tr_stft, 1, 2)
-        X_v_l = np.swapaxes(X_v_stft, 1, 2)
-    else:
-        n_train, channels, height, width = X_tr_stft.shape
-        X_tr_l = X_tr_stft.transpose(0, 3, 1, 2).reshape(
-            n_train, width, channels * height
-        )
-        n_val, val_channels, val_height, val_width = X_v_stft.shape
-        X_v_l = X_v_stft.transpose(0, 3, 1, 2).reshape(
-            n_val, val_width, val_channels * val_height
-        )
+    X_tr_l, X_v_l, _, _, _ = representations["sequence"]
     m_lstm = LSTM_Autoencoder(
         input_dim=X_tr_l.shape[2],
         hidden_dim=c_lstm["hidden_dim"],
@@ -451,5 +455,5 @@ def run_comparison_for_dataset(dataset_name: str):
 
 
 if __name__ == "__main__":
-    for d in ["MAFAULDA"]:
+    for d in ["NASA", "MAFAULDA", "PADERBORN"]:
         run_comparison_for_dataset(d)

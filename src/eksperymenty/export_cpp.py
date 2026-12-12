@@ -32,7 +32,7 @@ def main():
     X_train, X_val, X_test, y_val, y_test = get_paderborn_data(
         include_operating_conditions=True
     )
-    input_dim = X_train.shape[1]  # Teraz wynosi 9 (3 parametry pracy + 6 drgań)
+    input_dim = X_train.shape[1]
     print(f" -> Liczba cech wejściowych: {input_dim}")
 
     print("2. Trening modelu referencyjnego...")

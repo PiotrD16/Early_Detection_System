@@ -4,7 +4,7 @@ import torch
 class CNN_1D(nn.Module):
     """
     Class for 1D CNN Autoencoder
-    It goes through the spectrum of the signal (after FFT) and tries to reconstruct the spectrum
+    It reconstructs a one-dimensional squared-envelope spectrum (SES).
     It takes:
         a) n_features_in: number of input channels
         b) hidden: number of neurons in a hidden layer

@@ -2,7 +2,6 @@ from modele.oneclass_svm import oneclass_svm
 import pandas as pd
 from sklearn.model_selection import ParameterGrid
 from sklearn.metrics import f1_score, roc_curve, auc
-import matplotlib.pyplot as plt
 import numpy as np
 
 def tune_oneclass_svm(X_train: pd.DataFrame, X_val: pd.DataFrame, y_val: pd.DataFrame):
@@ -36,11 +35,6 @@ def tune_oneclass_svm(X_train: pd.DataFrame, X_val: pd.DataFrame, y_val: pd.Data
 
     print(f"Otrzymane wyniki:\nPole pod krzywą ROC: {roc_area}\nF1-Score: {best_score}\nNajlepsze parametry: {best_params}")
 
-    plt.figure(figsize=(14, 8))
-    plt.title("Wykres krzywej ROC dla najlepszych wyników One-Class SVM")
 
-    plt.plot(fpr, tpr, linewidth=2, color='navy', label='ROC curve (area = %0.2f)' % roc_area)
-    plt.plot([0,1 ], [0, 1], 'k:', label="ROC curve of random classifier")
-    plt.show()
 
     return best_model, best_params, best_score

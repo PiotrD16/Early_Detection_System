@@ -3,8 +3,6 @@ import sys
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from scipy.fft import rfft, rfftfreq
-from scipy.signal import butter, detrend, get_window, hilbert, sosfiltfilt
 import torch
 from torch.utils.data import DataLoader, TensorDataset
 
@@ -12,6 +10,11 @@ SRC_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SRC_DIR))
 
 from modele.mlp_perceptron import MLP_Architecture
+from preprocessing.dsp_pipeline import (
+    ar_prewhitening,
+    compute_squared_envelope_and_ses,
+    find_optimal_band_from_reference,
+)
 from przygotowanie_danych.nasa_bearing_prep import (
     PATHDIR_TEST2,
     get_nasa_data,
@@ -45,19 +48,19 @@ def get_bearing_fault_frequencies(dataset: str, rpm: float = 2000.0) -> dict:
 
 
 def compute_envelope_spectrum(
-    signal: np.ndarray, fs: int, lowcut: float = 2500.0, highcut: float = 7500.0
+    signal: np.ndarray, fs: int, reference_signals
 ):
-    """Filtruje pasmowo wokół rezonansu, wylicza obwiednię Hilberta i jej widmo rFFT."""
-    sig = detrend(signal, type="linear")
-    sos = butter(4, [lowcut, highcut], btype="bandpass", fs=fs, output="sos")
-    filtered = sosfiltfilt(sos, sig)
-
-    envelope = np.abs(hilbert(filtered))
-    envelope_ac = envelope - np.mean(envelope)
-
-    window = get_window("hann", len(envelope_ac))
-    amps = np.abs(rfft(envelope_ac * window)) * (2.0 / window.sum())
-    freqs = rfftfreq(len(envelope_ac), d=1.0 / fs)
+    """Calculate SES using a resonance band selected only from validation signals."""
+    f_low, f_high = find_optimal_band_from_reference(reference_signals, fs)
+    whitened = ar_prewhitening(signal, order=20)
+    _, freqs, amps = compute_squared_envelope_and_ses(
+        whitened,
+        fs,
+        f_low,
+        f_high,
+        decimation_factor=10,
+        max_ses_freq=1000.0,
+    )
     return freqs, amps
 
 
@@ -82,9 +85,20 @@ def run_explainability_demo():
 
     # 1. Pobieramy dane i trenujemy MLP dla NASA (Test 2, B1)
     X_train, X_val, X_test, y_val, y_test = get_nasa_data(no_test=2, bearing="B1")
-    features_names = ["RMS", "Kurtosis", "Skewness", "Freq_Centroid"]
+    features_names = [
+        "RMS",
+        "Kurtosis",
+        "Skewness",
+        "Crest_Factor",
+        "Margin_Factor",
+        "Shape_Factor",
+        "Freq_Centroid",
+        "Freq_RMS",
+        "BPFO_Energy",
+        "BPFI_Energy",
+    ]
 
-    model = MLP_Architecture(n_features_in=4, hidden=3, latent=2)
+    model = MLP_Architecture(n_features_in=len(features_names), hidden=3, latent=2)
     optimizer = torch.optim.AdamW(model.parameters(), lr=0.0045, weight_decay=5.5e-6)
     criterion = torch.nn.MSELoss()
     loader = DataLoader(TensorDataset(torch.tensor(X_train, dtype=torch.float32)), batch_size=12, shuffle=True, drop_last=True)
@@ -113,7 +127,15 @@ def run_explainability_demo():
     files = sorted([f for f in PATHDIR_TEST2.iterdir() if not f.name.startswith(".")])
     raw_signal = pd.read_csv(files[710], sep="\t", header=None)[0].to_numpy(dtype=np.float64)
 
-    env_freqs, env_amps = compute_envelope_spectrum(raw_signal, fs=20_000)
+    reference_signals = [
+        pd.read_csv(file, sep="\t", header=None, usecols=[0]).iloc[:, 0].to_numpy(
+            dtype=np.float32
+        )
+        for file in files[350:600:10]
+    ]
+    env_freqs, env_amps = compute_envelope_spectrum(
+        raw_signal, fs=20_000, reference_signals=reference_signals
+    )
     fault_freqs = get_bearing_fault_frequencies("NASA", rpm=2000.0)
     detected_fault, fault_scores = match_fault_frequency(env_freqs, env_amps, fault_freqs)
 

@@ -4,7 +4,6 @@ from sklearn.metrics import roc_auc_score
 import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader, TensorDataset
-import torch_directml
 
 from modele.LSTM_Autoencoder import LSTM_Autoencoder
 
@@ -42,8 +41,10 @@ def objective(
         X_v_seq = create_sequences_X(X_val, seq_len=seq_len)
         y_v_seq = create_sequences_y(y_val, seq_len=seq_len)
     elif X_train.ndim == 3:
-        X_tr_seq = np.swapaxes(X_train, 1, 2)
-        X_v_seq = np.swapaxes(X_val, 1, 2)
+        if X_val.ndim != 3 or X_train.shape[2] != X_val.shape[2]:
+            raise ValueError("X_train i X_val muszą mieć kształt [N, Seq_Len, Features].")
+        X_tr_seq = np.asarray(X_train, dtype=np.float32)
+        X_v_seq = np.asarray(X_val, dtype=np.float32)
         y_v_seq = y_val
     elif X_train.ndim == 4:
         n_samples, channels, height, width = X_train.shape
