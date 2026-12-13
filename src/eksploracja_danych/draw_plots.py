@@ -3,6 +3,7 @@ import sys
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from matplotlib.colors import LogNorm
 from scipy.fft import rfft, rfftfreq
 from scipy.signal import detrend, get_window, spectrogram
 
@@ -12,6 +13,16 @@ sys.path.insert(0, str(SRC_DIR))
 from przygotowanie_danych.nasa_bearing_prep import PATHDIR_TEST2
 
 Fs = 20_000  # Próbkowanie NASA
+
+
+def _positive_lognorm(values):
+    positive = values[values > 0]
+    if not positive.size:
+        raise ValueError("LogNorm wymaga co najmniej jednej wartości dodatniej.")
+    return LogNorm(
+        vmin=max(float(np.min(positive)), 1e-12),
+        vmax=max(float(np.max(positive)), 1e-11),
+    )
 
 
 def plot_dsp_comparison():
@@ -42,7 +53,7 @@ def plot_dsp_comparison():
     )
     mask = f_stft <= 5000
     f_stft = f_stft[mask]
-    Sxx_db = 10 * np.log10(Sxx[mask, :] + 1e-12)
+    psd = Sxx[mask, :]
 
     # ==========================================
     # TWORZENIE RYSUNKU (3 zsynchronizowane panele)
@@ -59,6 +70,7 @@ def plot_dsp_comparison():
         fontweight="bold",
     )
     ax1.set_ylabel("Przyspieszenie [g]", fontsize=10)
+    ax1.set_xlabel("Czas [s]", fontsize=10)
     ax1.set_xlim([0, time_axis[-1]])
     ax1.grid(True, linestyle="--", alpha=0.5)
 
@@ -73,12 +85,18 @@ def plot_dsp_comparison():
     ax2.set_xlabel("Częstotliwość [Hz]", fontsize=10)
     ax2.set_ylabel("Amplituda [g]", fontsize=10)
     ax2.set_xlim([0, 5000])
+    ax2.set_yscale("log")
     ax2.grid(True, linestyle="--", alpha=0.5)
 
     # PANEL 3: Dziedzina Czasowo-Częstotliwościowa STFT (Łączy oba światy!)
     ax3 = fig.add_subplot(gs[2], sharex=ax1)  # Oś X zsynchronizowana z panelem 1!
     im = ax3.pcolormesh(
-        t_stft, f_stft, Sxx_db, shading="gouraud", cmap="inferno"
+        t_stft,
+        f_stft,
+        psd,
+        shading="gouraud",
+        cmap="inferno",
+        norm=_positive_lognorm(psd),
     )
     ax3.set_title(
         "Wykres częstotliwości od czasu po zastosowaniu Dyskretnej STFT",
@@ -91,7 +109,7 @@ def plot_dsp_comparison():
 
     # Colorbar pod STFT
     cbar = fig.colorbar(im, ax=ax3, orientation="horizontal", pad=0.25, aspect=40)
-    cbar.set_label("Gęstość Energii STFT [dB]", fontsize=9)
+    cbar.set_label("Gęstość widmowa mocy (PSD) [g²/Hz]", fontsize=9)
 
     plt.suptitle(
         "Porównanie metod przedstawienia sygnałów z czujników dla łożyska z uszkodzonej bieżni",

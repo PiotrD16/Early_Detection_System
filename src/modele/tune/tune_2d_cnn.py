@@ -2,7 +2,6 @@ import optuna
 import torch
 from sklearn.metrics import roc_auc_score
 from torch.utils.data import TensorDataset, DataLoader
-import torch_directml
 from modele.CNN_2D import CNN_2D
 
 def objective(trial: optuna.trial.Trial, X_train: torch.Tensor, X_val: torch.Tensor, y_val: torch.Tensor):
@@ -12,7 +11,7 @@ def objective(trial: optuna.trial.Trial, X_train: torch.Tensor, X_val: torch.Ten
     batch_size = trial.suggest_categorical("batch_size", [4, 8, 16, 32, 64])
     kernel_size = trial.suggest_categorical("kernel_size", [3, 5, 7, 9])
 
-    device = torch_directml.device()
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     loss_fn = torch.nn.MSELoss()
     X_train = torch.as_tensor(X_train, dtype=torch.float32)

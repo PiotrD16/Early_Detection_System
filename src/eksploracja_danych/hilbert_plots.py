@@ -44,6 +44,7 @@ def plot_envelope_comparison():
         fontweight="bold",
     )
     ax1.set_ylabel("Przyspieszenie [g]", fontsize=10)
+    ax1.set_xlabel("Czas [s]", fontsize=10)
     ax1.grid(True, linestyle="--", alpha=0.5)
     ax1.legend(loc="upper right")
 

@@ -4,8 +4,6 @@ from sklearn.metrics import roc_auc_score
 import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader, TensorDataset
-import torch_directml
-
 from modele.LSTM_Autoencoder import LSTM_Autoencoder
 
 optuna.logging.set_verbosity(optuna.logging.WARNING)

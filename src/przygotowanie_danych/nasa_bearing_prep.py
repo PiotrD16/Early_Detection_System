@@ -238,10 +238,9 @@ def get_nasa_stft_data(
             mask = freqs <= 5000
             Sxx_sub = Sxx[mask, :]
 
-            # Decybele (dB)
-            Sxx_db = 10.0 * np.log10(Sxx_sub + 1e-6)
+            log_psd = np.log10(Sxx_sub + 1e-12)
 
-            stft_list.append(Sxx_db)
+            stft_list.append(log_psd)
             timestamps.append(
                 datetime.datetime.strptime(f.name, "%Y.%m.%d.%H.%M.%S")
             )

@@ -54,6 +54,7 @@ def main():
     axes[2].set_title("3. Widmo Kwadratu Obwiedni (SES) po decymacji")
     axes[2].set_xlabel("Częstotliwość [Hz]")
     axes[2].set_ylabel("Amplituda [g²]")
+    axes[2].set_yscale("log")
     axes[2].legend()
     axes[2].grid(True, linestyle="--", alpha=0.5)
 

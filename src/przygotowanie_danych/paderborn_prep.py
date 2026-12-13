@@ -267,7 +267,6 @@ def get_paderborn_data(
     )
     df_test = (
         pd.concat([healthy_test, damaged_test], ignore_index=True)
-        .sample(frac=1, random_state=42)
         .reset_index(drop=True)
     )
 
@@ -350,9 +349,9 @@ def get_paderborn_stft_data(
                         noverlap=noverlap,
                     )
                     mask = freqs <= 5000
-                    Sxx_db = 10.0 * np.log10(Sxx[mask, :] + 1e-6)
+                    log_psd = np.log10(Sxx[mask, :] + 1e-12)
 
-                    stft_imgs.append(Sxx_db)
+                    stft_imgs.append(log_psd)
                     bearing_codes.append(f.stem.split("_")[3])
                 except Exception:
                     continue

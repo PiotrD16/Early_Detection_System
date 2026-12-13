@@ -158,6 +158,7 @@ def run_explainability_demo():
     ax2.set_title(f"Lokalizacja usterki: wykryto {detected_fault} ({fault_freqs[detected_fault]:.1f} Hz)", fontsize=11, fontweight="bold")
     ax2.set_xlabel("Częstotliwość [Hz]", fontsize=10)
     ax2.set_ylabel("Amplituda obwiedni [g]", fontsize=10)
+    ax2.set_yscale("log")
     ax2.legend(loc="upper right", fontsize=8.5)
     ax2.grid(True, linestyle="--", alpha=0.5)
 

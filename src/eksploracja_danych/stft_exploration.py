@@ -3,6 +3,8 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from pathlib import Path
 from scipy.signal import spectrogram
+from scipy.signal import detrend
+from matplotlib.colors import LogNorm
 import sys
 from przygotowanie_danych.nasa_bearing_prep import PATHDIR_TEST2
 
@@ -11,14 +13,25 @@ sys.path.insert(0, str(SRC_DIR))
 
 Fs = 20_000
 
+
+def _positive_lognorm(values):
+    positive = values[values > 0]
+    if not positive.size:
+        raise ValueError("LogNorm wymaga co najmniej jednej wartości dodatniej.")
+    return LogNorm(
+        vmin=max(float(np.min(positive)), 1e-12),
+        vmax=max(float(np.max(positive)), 1e-11),
+    )
+
+
 def compute_stft_image(signal:np.ndarray, nperseg: int = 256, noverlap: int = 128):
+    signal = detrend(signal, type="linear")
     f, t, Sxx = spectrogram(x=signal, fs=Fs, nperseg=nperseg, noverlap=noverlap, window='hann')
 
     freq_mask = f <= 5000
     f_sub = f[freq_mask]
     Sxx_sub = Sxx[freq_mask, :]
-    Sxx_db = 10 * np.log10(Sxx_sub + 1e-6)
-    return [f_sub, t, Sxx_db]
+    return [f_sub, t, Sxx_sub]
 
 def main():
     files = sorted([f for f in PATHDIR_TEST2.iterdir() if not f.name.startswith(".")])
@@ -37,17 +50,23 @@ def main():
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(15, 6), sharey=True)
 
     # 1. Obraz Zdrowy
-    im1 = ax1.pcolormesh(t_h, f_h, img_healthy, shading="gouraud", cmap="inferno")
+    im1 = ax1.pcolormesh(
+        t_h, f_h, img_healthy, shading="gouraud", cmap="inferno",
+        norm=_positive_lognorm(img_healthy),
+    )
     ax1.set_title(f"Stan Zdrowy (Plik {idx_zdrowy}) - Brak uderzeń", fontsize=12, fontweight="bold",)
-    ax1.set_xlabel("Czas w obrębie pomiaru [s]", fontsize=11)
+    ax1.set_xlabel("Czas [s]", fontsize=11)
     ax1.set_ylabel("Częstotliwość [Hz]", fontsize=11)
-    fig.colorbar(im1, ax=ax1, label="Energia [dB]")
+    fig.colorbar(im1, ax=ax1, label="Gęstość widmowa mocy (PSD) [g²/Hz]")
 
     # 2. Obraz Uszkodzony
-    im2 = ax2.pcolormesh(t_d, f_d, img_damaged, shading="gouraud", cmap="inferno")
+    im2 = ax2.pcolormesh(
+        t_d, f_d, img_damaged, shading="gouraud", cmap="inferno",
+        norm=_positive_lognorm(img_damaged),
+    )
     ax2.set_title(f"Stan Uszkodzony (Plik {idx_uszkodzony}) - Widoczne uderzenia w czasie!",fontsize=12,fontweight="bold",)
-    ax2.set_xlabel("Czas w obrębie pomiaru [s]", fontsize=11)
-    fig.colorbar(im2, ax=ax2, label="Energia [dB]")
+    ax2.set_xlabel("Czas [s]", fontsize=11)
+    fig.colorbar(im2, ax=ax2, label="Gęstość widmowa mocy (PSD) [g²/Hz]")
 
     plt.suptitle("Krótkoczasowa Transformata Fouriera (STFT) - Porównanie Obrazów 2D pod Sieć CNN", fontsize=14, fontweight="bold", y=0.98,
     )

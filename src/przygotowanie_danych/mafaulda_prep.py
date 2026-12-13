@@ -173,16 +173,33 @@ def _read_dataset(include_stft: bool = False, nperseg: int = 256, noverlap: int 
         for axis_name, signal in zip(AXIS_NAMES, signals):
             signal = detrend(signal.astype(np.float64), type="linear")
             rms = np.sqrt(np.mean(signal**2))
-            fft_amplitudes = np.abs(rfft(get_window("hann", len(signal)) * signal))
+            max_amp = np.max(np.abs(signal))
+            mean_abs = np.mean(np.abs(signal))
+            window = get_window("hann", len(signal))
+            fft_amplitudes = np.abs(rfft(window * signal)) * (2.0 / window.sum())
             frequencies = rfftfreq(len(signal), d=1 / Fs)
+            spectral_energy = np.sum(fft_amplitudes**2) + 1e-6
 
             row[f"{axis_name}_RMS"] = rms
             row[f"{axis_name}_Kurtosis"] = stats.kurtosis(signal, fisher=True)
             row[f"{axis_name}_Skewness"] = stats.skew(signal)
+            row[f"{axis_name}_Max_Amp"] = max_amp
+            row[f"{axis_name}_Crest_Factor"] = max_amp / (rms + 1e-6)
+            row[f"{axis_name}_Shape_Factor"] = rms / (mean_abs + 1e-6)
+            row[f"{axis_name}_Margin_Factor"] = max_amp / (
+                np.mean(np.sqrt(np.abs(signal))) ** 2 + 1e-6
+            )
             row[f"{axis_name}_Freq_Centroid"] = (
                 np.sum(frequencies * fft_amplitudes)
                 / (np.sum(fft_amplitudes) + 1e-6)
             )
+            row[f"{axis_name}_Freq_RMS"] = np.sqrt(
+                np.sum(frequencies**2 * fft_amplitudes)
+                / (np.sum(fft_amplitudes) + 1e-6)
+            )
+            row[f"{axis_name}_HF_Energy"] = np.sum(
+                fft_amplitudes[(frequencies >= 4000) & (frequencies <= 20_000)] ** 2
+            ) / spectral_energy
             file_fft.append(np.log1p(fft_amplitudes[:1024]).astype(np.float32))
 
             if include_stft:

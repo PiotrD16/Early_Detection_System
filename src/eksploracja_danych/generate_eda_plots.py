@@ -4,12 +4,14 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import seaborn as sns
+from matplotlib.colors import LogNorm
 
 SRC_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SRC_DIR))
 
 from przygotowanie_danych.mafaulda_prep import (
     IMBALANCE_DIR,
+    MAFAULDA_ROOT,
     NORMAL_DIR,
     create_full_dataset_for_bearing as load_mafaulda,
 )
@@ -33,17 +35,22 @@ def generate_nasa_plots():
     df = df.sort_values("Timestamp").reset_index(drop=True)
 
     # --- WYKRES 1: Waterfall ---
-    matrix_db = 20 * np.log10(waterfall_matrix + 1e-6)
     extent = [0, waterfall_matrix.shape[1], freqs[0], freqs[-1]]
+    positive = waterfall_matrix[waterfall_matrix > 0]
 
     plt.figure(figsize=(10, 6), dpi=300)
     plt.imshow(
-        matrix_db, cmap="inferno", aspect="auto", origin="lower", extent=extent
+        waterfall_matrix,
+        cmap="inferno",
+        aspect="auto",
+        origin="lower",
+        extent=extent,
+        norm=LogNorm(vmin=max(float(np.min(positive)), 1e-12), vmax=float(np.max(positive))),
     )
     plt.title(f"Mapa widmowa degradacji — NASA Test {test} ({bearing})")
     plt.xlabel("Numer pliku pomiarowego")
     plt.ylabel("Częstotliwość [Hz]")
-    plt.colorbar(label="Amplituda [dB]")
+    plt.colorbar(label="Amplituda [g]")
     plt.tight_layout()
     plt.savefig(OUTPUT_DIR / "eda_nasa_waterfall.png", dpi=300, bbox_inches="tight")
     plt.close()
@@ -256,8 +263,102 @@ def generate_paderborn_plots():
     plt.close()
 
 
+def _plot_all_features(frame: pd.DataFrame, class_column: str, dataset: str):
+    """Plot every computed numeric feature before model feature selection."""
+    excluded = {
+        class_column,
+        "Is_Normal",
+        "Path_ID",
+        "Filename",
+        "Timestamp",
+    }
+    feature_columns = [
+        column
+        for column in frame.select_dtypes(include="number").columns
+        if column not in excluded
+    ]
+    classes = [value for value in frame[class_column].dropna().unique()]
+    classes = sorted(classes, key=str)
+    if not feature_columns or len(classes) < 2:
+        raise ValueError(f"Brak cech lub klas do EDA dla {dataset}.")
+
+    ncols = 3
+    nrows = int(np.ceil(len(feature_columns) / ncols))
+    fig, axes = plt.subplots(
+        nrows,
+        ncols,
+        figsize=(16, max(4, nrows * 3.2)),
+        squeeze=False,
+        dpi=300,
+    )
+    for ax, feature in zip(axes.flat, feature_columns):
+        groups = []
+        labels = []
+        for class_value in classes:
+            values = frame.loc[frame[class_column] == class_value, feature]
+            values = values[np.isfinite(values)]
+            if len(values):
+                groups.append(values.to_numpy())
+                labels.append(str(class_value))
+        ax.boxplot(groups, tick_labels=labels, showfliers=False)
+        ax.set_title(feature.replace("_", " "), fontsize=9)
+        ax.set_xlabel(class_column.replace("_", " "))
+        if feature.endswith(("_RMS", "_Max_Amp")) or feature == "Hilbert_RMS":
+            unit = "Wartość [g]"
+        elif feature.endswith(("Freq_Centroid", "Freq_RMS")) or feature == "Rotation_Frequency":
+            unit = "Częstotliwość [Hz]"
+        else:
+            unit = "Wartość [1]"
+        ax.set_ylabel(unit)
+        ax.grid(True, axis="y", linestyle="--", alpha=0.4)
+        ax.tick_params(axis="x", labelrotation=25)
+    for ax in axes.flat[len(feature_columns) :]:
+        ax.axis("off")
+
+    fig.suptitle(
+        f"Wszystkie wyliczone cechy przed selekcją — {dataset}",
+        fontsize=14,
+        fontweight="bold",
+    )
+    fig.tight_layout()
+    output_path = OUTPUT_DIR / f"eda_{dataset.lower()}_all_features.png"
+    fig.savefig(output_path, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+    print(f"Zapisano pełny wykres cech: {output_path}")
+
+
+def generate_all_feature_plots():
+    print("Generowanie jednolitych wykresów wszystkich cech...")
+
+    nasa, _, _ = load_nasa(PATHDIR_TEST2, 2, "B1")
+    nasa = nasa.sort_values("Timestamp").reset_index(drop=True)
+    nasa["Class"] = np.where(np.arange(len(nasa)) < 530, "Healthy", "Anomaly")
+    _plot_all_features(nasa, "Class", "NASA")
+
+    mafa_frames = []
+    for axis in (
+        "Underhang_Axial",
+        "Underhang_Radial",
+        "Underhang_Tangential",
+    ):
+        axis_frame, _, _ = load_mafaulda(MAFAULDA_ROOT, axis)
+        mafa_frames.append(axis_frame)
+    mafa = mafa_frames[0]
+    for axis_frame in mafa_frames[1:]:
+        axis_features = axis_frame.drop(
+            columns=["Rotation_Frequency", "Is_Normal"], errors="ignore"
+        )
+        mafa = mafa.merge(axis_features, on="Path_ID", validate="one_to_one")
+    mafa["Class"] = np.where(mafa["Is_Normal"] == 1, "Healthy", "Fault")
+    _plot_all_features(mafa, "Class", "MAFAULDA")
+
+    paderborn, _, _ = load_paderborn(PADERBORN_ROOT, mode="all")
+    _plot_all_features(paderborn, "Fault_Type", "Paderborn")
+
+
 if __name__ == "__main__":
     generate_nasa_plots()
     generate_mafaulda_plots()
     generate_paderborn_plots()
-    print(f"\nGotowe! Wszystkie 6 wykresów zapisano w folderze: {OUTPUT_DIR}")
+    generate_all_feature_plots()
+    print(f"\nGotowe! Wykresy zapisano w folderze: {OUTPUT_DIR}")
